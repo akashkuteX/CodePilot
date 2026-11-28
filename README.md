@@ -1,67 +1,54 @@
 # CodePilot — AI-Native Coding Assistant
 
-CodePilot is a local-first, repository-aware AI coding assistant designed to explore the architecture and engineering principles behind modern AI-native IDEs.
+CodePilot is a local-first, repository-aware AI coding assistant that combines semantic code search, Retrieval-Augmented Generation (RAG), incremental indexing, and local LLM inference to provide context-aware assistance directly from a developer's codebase.
 
-The project combines semantic code search, Retrieval-Augmented Generation (RAG), local LLM inference, and structured source citations to provide context-aware assistance directly from a developer's codebase.
+Built using open-source tools and local infrastructure, without paid LLM APIs.
 
-Built incrementally using open-source tools and local infrastructure, without relying on paid LLM APIs.
+## Features
 
-## Current Features
+- Python AST-based code parsing and deterministic chunk identifiers.
+- Semantic code search using Sentence Transformers, pgvector, and HNSW.
+- Incremental indexing using Merkle trees and SHA-256 content hashes.
+- Selective embedding regeneration, stale chunk removal, and metadata-only updates.
+- Atomic synchronization of repository snapshots and vector data.
+- Repository-aware RAG with relevance filtering, context deduplication, and token budgeting.
+- Local LLM inference through Ollama and Qwen2.5-Coder.
+- Source citations, citation identifier validation, and latency metrics.
+- Interactive CLI and automated regression tests.
 
-- Python repository scanning and AST-based code chunking.
-- SHA-256 content hashing and deterministic chunk identifiers.
-- Local embedding generation using Sentence Transformers.
-- Persistent vector storage using PostgreSQL and pgvector.
-- HNSW indexing and cosine similarity search.
-- Repository-aware Retrieval-Augmented Generation.
-- Local LLM inference using Ollama and Qwen2.5-Coder.
-- Similarity-based context filtering.
-- Overlapping code chunk deduplication.
-- Estimated context token budgeting.
-- Grounded prompt construction.
-- Structured source metadata and citation validation.
-- Interactive and single-question CLI modes.
-- Retrieval, augmentation, generation, and validation latency instrumentation.
-- Automated unit testing and mocked failure simulation.
-
-## System Architecture
+## Architecture
 
 ```mermaid
 flowchart TD
-    A[Source Repository] --> B[Repository Scanner]
-    B --> C[AST Code Chunker]
-    C --> D[Embedding Service]
+    A[Source Repository] --> B[Merkle Snapshot and Change Detection]
+    B --> C[AST Chunking and Content Hash Comparison]
+    C --> D[Selective Embedding Generation]
     D --> E[(PostgreSQL + pgvector)]
-
+    C -->|Metadata and stale chunks| E
     F[User Query] --> G[Query Embedding]
     G --> H[Semantic Retrieval]
     E --> H
-    H --> I[Relevance Filtering]
-    I --> J[Context Builder]
-    J --> K[Prompt Builder]
-    K --> L[Ollama - Qwen2.5-Coder]
-    L --> M[Citation Validator]
-    M --> N[Answer + Sources + Metrics]
+    H --> I[Context and Prompt Builder]
+    I --> J[Ollama - Qwen2.5-Coder]
+    J --> K[Citation Validator]
+    K --> L[Answer + Sources + Metrics]
 ```
+
+Incremental indexing compares repository fingerprints, processes affected files, and regenerates embeddings only for new or modified chunks. Vector changes and snapshots are committed in a shared database transaction. Unchanged repositories skip chunk processing and embedding generation.
 
 ## Technology Stack
 
 | Component | Technology |
 |---|---|
-| Programming language | Python |
-| Code parsing | Python AST |
-| Embedding model | all-MiniLM-L6-v2 |
-| Embedding dimensions | 384 |
-| Database | PostgreSQL 16 |
-| Vector search | pgvector |
-| Vector index | HNSW |
-| Similarity metric | Cosine similarity |
-| LLM runtime | Ollama |
-| Language model | Qwen2.5-Coder 3B |
+| Language and parsing | Python, AST |
+| Embeddings | all-MiniLM-L6-v2 (384 dimensions) |
+| Database | PostgreSQL 16, pgvector |
+| Vector search | HNSW, cosine similarity |
+| Change detection | Merkle trees, SHA-256 |
+| Local inference | Ollama, Qwen2.5-Coder 3B |
 | HTTP client | HTTPX |
 | Infrastructure | Docker Compose |
 | Testing | Pytest, unittest.mock |
-| Version control | Git and GitHub |
 
 ## Project Structure
 
@@ -69,279 +56,120 @@ flowchart TD
 CodePilot/
 ├── backend/
 │   ├── app/
-│   │   ├── indexing/
-│   │   │   ├── scanner.py
-│   │   │   ├── chunker.py
-│   │   │   ├── indexer.py
-│   │   │   └── models.py
-│   │   ├── embeddings/
-│   │   │   ├── service.py
-│   │   │   └── similarity.py
-│   │   ├── retrieval/
-│   │   │   ├── models.py
-│   │   │   ├── search.py
-│   │   │   └── persistent_search.py
-│   │   ├── storage/
-│   │   │   ├── database.py
-│   │   │   ├── vector_repository.py
-│   │   │   └── schema.sql
-│   │   ├── llm/
-│   │   │   └── service.py
-│   │   └── rag/
-│   │       ├── context_builder.py
-│   │       ├── context_models.py
-│   │       ├── citation_validator.py
-│   │       ├── prompts.py
-│   │       ├── engine.py
-│   │       └── models.py
+│   │   ├── indexing/     # AST parsing, snapshots, incremental indexing
+│   │   ├── embeddings/   # Embedding generation and similarity
+│   │   ├── retrieval/    # Semantic search
+│   │   ├── storage/      # Vector storage, snapshots and SQL schema
+│   │   ├── llm/          # Local model inference
+│   │   └── rag/          # Context, prompts, orchestration and citations
 │   ├── tests/
 │   └── requirements.txt
 ├── cli.py
 ├── docker-compose.yml
 ├── .env.example
-├── .gitignore
 └── README.md
 ```
 
 ## Getting Started
 
-### Prerequisites
+**Prerequisites:** Python 3.10+, Git, Docker Desktop, and Ollama. A GPU is optional but recommended.
 
-- Python 3.10+
-- Git
-- Docker Desktop
-- Ollama
-
-A dedicated GPU is optional but recommended for faster local inference.
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/akashkuteX/CodePilot.git
-cd CodePilot
-```
-
-### 2. Create a virtual environment
+### 1. Clone and install
 
 Windows PowerShell:
 
 ```powershell
+git clone https://github.com/akashkuteX/CodePilot.git
+cd CodePilot
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-### 3. Install dependencies
-
-```bash
 pip install -r backend/requirements.txt
 pip install pytest
 ```
 
-### 4. Configure environment variables
+### 2. Configure the environment
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Configure the following variables in `.env`:
+Set `POSTGRES_PASSWORD` to a local password in `.env`. Default database settings use `127.0.0.1:5433`, database and user `codepilot`. The default Ollama endpoint is `http://localhost:11434`.
 
-```env
-POSTGRES_USER=codepilot
-POSTGRES_PASSWORD=your_local_password
-POSTGRES_DB=codepilot
-POSTGRES_HOST=127.0.0.1
-POSTGRES_PORT=5433
+Never commit `.env` or credentials.
 
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=qwen2.5-coder:3b
-OLLAMA_CONTEXT_WINDOW=4096
-OLLAMA_TIMEOUT=120
-```
-
-Never commit the `.env` file or database credentials.
-
-### 5. Start PostgreSQL
-
-```bash
-docker compose up -d
-```
-
-Initialize the database schema using PowerShell:
+### 3. Start the database and model
 
 ```powershell
+docker compose up -d
 Get-Content backend/app/storage/schema.sql -Raw | docker exec -i codepilot-postgres psql -v ON_ERROR_STOP=1 -U codepilot -d codepilot
-```
-
-### 6. Download the local language model
-
-```bash
 ollama pull qwen2.5-coder:3b
 ```
 
-Ensure the Ollama service is running before using the chat functionality.
-
-The embedding model is downloaded automatically when initialized for the first time.
+Ensure Ollama is running. The embedding model downloads automatically on first initialization.
 
 ## CLI Usage
 
-### Index a repository
-
-```bash
+```powershell
+# Index or synchronize the repository
 python cli.py index --path .
-```
 
-### Count stored chunks
-
-```bash
+# Count stored chunks
 python cli.py count
-```
 
-### Perform semantic code search
-
-```bash
+# Search the codebase
 python cli.py search --query "How are embeddings generated?" --top-k 5
-```
 
-### Ask a repository-aware question
+# Ask a repository-aware question
+python cli.py chat --query "How does incremental indexing work?" --metrics
 
-```bash
-python cli.py chat --query "How does CodePilot validate citations?"
-```
-
-### Start an interactive session
-
-```bash
+# Start interactive chat
 python cli.py chat
 ```
 
-Type `exit` or `quit` to end the session.
+Type `exit` or `quit` to end interactive chat. Repeating the index command synchronizes changes rather than rebuilding every embedding.
 
-### Enable performance metrics
+**Note:** Use a dedicated database for a single repository. Initial synchronization can remove stale existing chunks; do not reuse a database containing another project's index.
 
-```bash
-python cli.py chat --query "How does semantic search work?" --metrics
-```
+## Performance
 
-## RAG Pipeline
-
-CodePilot processes repository-aware questions through the following stages:
-
-1. Generate a query embedding.
-2. Retrieve semantically similar code chunks from pgvector.
-3. Filter candidates using a similarity threshold.
-4. Remove overlapping source chunks.
-5. Construct context within an estimated token budget.
-6. Build a grounded prompt containing source references.
-7. Generate an answer using the local language model.
-8. Validate referenced source identifiers.
-9. Return the answer, source metadata, and performance metrics.
-
-If no usable context is available, the pipeline returns an insufficient-context response without invoking the language model.
-
-## Current Configuration
-
-| Parameter | Default |
-|---|---:|
-| Embedding dimensions | 384 |
-| Embedding batch size | 32 |
-| Retrieval Top-K | 5 |
-| Minimum similarity | 0.35 |
-| Model context window | 4096 tokens |
-| Retrieved context budget | 2800 estimated tokens |
-| Maximum generated tokens | 512 |
-| Generation temperature | 0.2 |
-| HTTP timeout | 120 seconds |
-
-These parameters are initial engineering choices and will be refined through evaluation and benchmarking.
-
-## Preliminary Performance Benchmark
-
-Development hardware:
-
-- NVIDIA GTX 1650 Ti — 4 GB VRAM
-- 16 GB system RAM
-- Windows 11
-- Qwen2.5-Coder 3B running through Ollama
-
-### Local inference benchmark
+Preliminary measurements on Windows 11 with an NVIDIA GTX 1650 Ti (4 GB VRAM) and 16 GB RAM:
 
 | Metric | Observed result |
 |---|---:|
-| Generation throughput | 58.24 tokens/sec |
-| Prompt evaluation throughput | 64.71 tokens/sec |
-| Model GPU allocation | 100% |
-| Loaded model size | Approximately 2.2 GB |
+| Local LLM generation throughput | 58.24 tokens/sec |
+| RAG retrieval latency | 1.068 s |
+| RAG generation latency | 10.162 s |
+| End-to-end RAG latency | 11.231 s |
+| Unchanged repository synchronization (47 files) | 3.519 s |
+| Embeddings generated during unchanged synchronization | 0 |
 
-### End-to-end RAG benchmark
-
-| Stage | Observed latency |
-|---|---:|
-| Retrieval | 1.068 s |
-| Context augmentation | < 0.001 s |
-| Generation | 10.162 s |
-| Total | 11.231 s |
-
-Generation accounted for approximately 90.5% of the measured request latency, making inference the primary optimization opportunity in this benchmark.
-
-These are preliminary single-run development measurements, not production latency guarantees or statistically representative benchmarks.
+These are individual development measurements, not production guarantees. Indexing latency excludes embedding model initialization; comparative speedup against full indexing has not yet been measured.
 
 ## Testing
 
-Run the complete test suite:
-
-```bash
-python -m pytest backend/tests -v
+```powershell
+python -m pytest backend/tests -q
 ```
 
-### Current Test Coverage
+**61 reported passing automated tests**, covering indexing, embeddings, RAG, inference failure handling, Merkle trees, and change detection.
 
-| Component | Passing tests |
-|---|---:|
-| Repository indexing | 13 |
-| Embeddings and similarity | 11 |
-| Context builder | 7 |
-| Prompt construction | 3 |
-| Citation validation | 5 |
-| RAG orchestration | 6 |
-| LLM service | 5 |
-| Total | 50 |
-
-The RAG and LLM service tests use mocked external dependencies to validate application behavior without requiring live inference or database connections.
-
-The embedding tests use the actual embedding model.
-
-Passing unit tests establish functional reliability but do not guarantee generated answer accuracy.
-
-## Engineering Principles
-
-- Local-first AI infrastructure.
-- Separation of concerns.
-- Modular and testable components.
-- Resource reuse.
-- Deterministic application-level validation.
-- Evidence-grounded generation.
-- Graceful handling of inference failures.
-- Performance instrumentation.
-- Incremental development.
+Manual synchronization checks passed for unchanged repositories, new files, modified functions, shifted line numbers, and deleted files.
 
 ## Current Limitations
 
-- Repository parsing currently supports Python source files.
-- Incremental indexing and stale chunk removal are not implemented.
-- Token budgeting uses an approximate estimator.
-- Citation validation checks source identifiers, not semantic faithfulness.
-- Interactive chat does not maintain conversational history.
-- Retrieved source code may contain prompt injection attempts; prompt instructions provide limited mitigation.
-- Source code is stored in the local PostgreSQL database.
-- Repository-level isolation and production authentication are not implemented.
-- Formal RAG quality evaluation and load testing are pending.
+- Python-only source parsing and single-repository indexing per database.
+- Full file scanning and hashing are still required; recursive Merkle subtree optimization is not implemented.
+- Approximate token budgeting and citation identifier validation, not semantic faithfulness verification.
+- Stateless chat and limited prompt injection mitigation.
+- Raw source code is stored locally in PostgreSQL; production authentication is pending.
+- Embedding model changes require rebuilding the index. Formal quality evaluation, load testing, and automated transaction/concurrency tests are pending.
 
-## Development Roadmap
+## Roadmap
 
-- [x] Day 1 — Repository scanning and AST-based code indexing
+- [x] Day 1 — Repository scanning and AST indexing
 - [x] Day 2 — Embeddings and persistent vector search
-- [x] Day 3 — Retrieval-Augmented Generation and local LLM integration
-- [ ] Day 4 — Incremental indexing and Merkle trees
+- [x] Day 3 — RAG and local LLM integration
+- [x] Day 4 — Incremental indexing and Merkle trees
 - [ ] Day 5 — FastAPI backend
 - [ ] Day 6 — VS Code extension
 - [ ] Day 7 — Fill-in-the-middle code completion
@@ -350,22 +178,16 @@ Passing unit tests establish functional reliability but do not guarantee generat
 - [ ] Day 10 — Redis and caching
 - [ ] Day 11 — Asynchronous workers
 - [ ] Day 12 — Security and reliability
-- [ ] Day 13 — RAG evaluation and performance benchmarking
-- [ ] Day 14 — Documentation and final demonstration
+- [ ] Day 13 — RAG evaluation and benchmarking
+- [ ] Day 14 — Documentation and final demo
 
-## Project Inspiration
+## Inspiration
 
-Inspired by *System Design for the LLM Era: Patterns and Principles for Production-Grade AI Architecture* by Sampriti Mitra.
-
-CodePilot is an independent hands-on implementation exploring AI-native IDE architecture and production-oriented AI engineering principles.
+Inspired by *System Design for the LLM Era: Patterns and Principles for Production-Grade AI Architecture* by Sampriti Mitra. CodePilot is an independent hands-on implementation of AI-native IDE architecture.
 
 ## Author
 
-**Akash Kute**
-
-- Portfolio: https://www.akashkute.com
-- GitHub: https://github.com/akashkuteX
-- LinkedIn: https://www.linkedin.com/in/akash-kute
+**Akash Kute** — [Portfolio](https://www.akashkute.com) · [GitHub](https://github.com/akashkuteX) · [LinkedIn](https://www.linkedin.com/in/akash-kute)
 
 ---
 
