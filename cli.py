@@ -6,6 +6,8 @@ from backend.app.retrieval.persistent_search import PersistentSearchEngine
 from backend.app.rag.context_builder import ContextBuilder
 from backend.app.rag.engine import RAGEngine
 from backend.app.llm.service import LLMService
+from backend.app.indexing.incremental_indexer import IncrementalIndexer
+from backend.app.storage.snapshot_repository import SnapshotRepository
 
 
 def display_response(response, show_metrics=False):
@@ -128,8 +130,28 @@ def main():
 
     if args.command == "index":
 
-        count = search_engine.index(args.path)
-        print(f"Processed {count} chunks")
+        indexer = IncrementalIndexer(
+            embedding_service,
+            repository,
+            SnapshotRepository()
+        )
+
+        result = indexer.index(args.path)
+
+        print("\nIndexing completed")
+        print("-" * 40)
+
+        print("Added files:", result.added_files)
+        print("Modified files:", result.modified_files)
+        print("Deleted files:", result.deleted_files)
+        print("Unchanged files:", result.unchanged_files)
+
+        print("Generated embeddings:", result.generated_embeddings)
+        print("Reused embeddings:", result.reused_embeddings)
+        print("Deleted chunks:", result.deleted_chunks)
+        print("Metadata updates:", result.updated_metadata)
+
+        print(f"Total latency: {result.total_latency:.3f}s")
 
     elif args.command == "search":
 
