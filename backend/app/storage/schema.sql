@@ -16,3 +16,10 @@ CREATE TABLE IF NOT EXISTS code_chunks (
 
 CREATE INDEX IF NOT EXISTS idx_code_chunks_file_path
 ON code_chunks(file_path);
+
+CREATE TABLE IF NOT EXISTS repository_snapshots (
+    repo_path TEXT PRIMARY KEY,
+    root_hash TEXT NOT NULL,
+    file_hashes JSONB NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+);

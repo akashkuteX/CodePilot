@@ -7,13 +7,22 @@ from ..retrieval.models import EmbeddedChunk, SearchResult
 
 class VectorRepository:
 
-    def save_chunks(self, chunks: list[EmbeddedChunk]) -> int:
+    def save_chunks(
+        self,
+        chunks: list[EmbeddedChunk],
+        conn=None
+    ) -> int:
 
         if not chunks:
             return 0
 
+        # Preserve compatibility with existing callers
+        if conn is None:
+            with get_connection() as connection:
+                return self.save_chunks(chunks, connection)
+
         # Insert new chunks or update existing ones
-        sql = """
+        query = """
             INSERT INTO code_chunks (
                 chunk_id,
                 file_path,
@@ -26,6 +35,7 @@ class VectorRepository:
                 embedding
             )
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+
             ON CONFLICT (chunk_id)
             DO UPDATE SET
                 file_path = EXCLUDED.file_path,
@@ -36,11 +46,11 @@ class VectorRepository:
                 code = EXCLUDED.code,
                 content_hash = EXCLUDED.content_hash,
                 embedding = EXCLUDED.embedding,
-                updated_at = CURRENT_TIMESTAMP;
+                updated_at = CURRENT_TIMESTAMP
         """
 
         # Prepare database records
-        records = [
+        values = [
             (
                 item.chunk.chunk_id,
                 item.chunk.file_path,
@@ -55,12 +65,11 @@ class VectorRepository:
             for item in chunks
         ]
 
-        # Execute inserts within a transaction
-        with get_connection() as conn:
-            with conn.cursor() as cursor:
-                cursor.executemany(sql, records)
+        # Execute within the supplied transaction
+        with conn.cursor() as cursor:
+            cursor.executemany(query, values)
 
-        return len(records)
+        return len(chunks)
 
     def count(self) -> int:
 
@@ -123,3 +132,82 @@ class VectorRepository:
             )
             for row in rows
         ]
+
+    def get_chunk_metadata(self, conn) -> dict:
+
+        with conn.cursor() as cursor:
+
+            # Retrieve metadata without loading embeddings
+            cursor.execute("""
+                SELECT
+                    chunk_id,
+                    file_path,
+                    content_hash,
+                    start_line,
+                    end_line
+                FROM code_chunks
+            """)
+
+            return {
+                row[0]: {
+                    "file_path": row[1],
+                    "content_hash": row[2],
+                    "start_line": row[3],
+                    "end_line": row[4]
+                }
+                for row in cursor.fetchall()
+            }
+
+    def delete_chunks(
+        self,
+        chunk_ids: list[str],
+        conn
+    ) -> int:
+
+        if not chunk_ids:
+            return 0
+
+        with conn.cursor() as cursor:
+
+            # Delete chunks that no longer exist
+            cursor.execute(
+                """
+                DELETE FROM code_chunks
+                WHERE chunk_id = ANY(%s)
+                """,
+                (chunk_ids,)
+            )
+
+            return cursor.rowcount
+
+    def update_metadata(
+        self,
+        chunks: list[CodeChunk],
+        conn
+    ) -> int:
+
+        if not chunks:
+            return 0
+
+        with conn.cursor() as cursor:
+
+            # Update source locations while preserving embeddings
+            cursor.executemany(
+                """
+                UPDATE code_chunks
+                SET start_line = %s,
+                    end_line = %s,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE chunk_id = %s
+                """,
+                [
+                    (
+                        chunk.start_line,
+                        chunk.end_line,
+                        chunk.chunk_id
+                    )
+                    for chunk in chunks
+                ]
+            )
+
+            return cursor.rowcount
