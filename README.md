@@ -14,18 +14,24 @@ Built using open-source tools and local infrastructure, without paid LLM APIs.
 - Repository-aware RAG with relevance filtering, context deduplication, and token budgeting.
 - Local LLM inference through Ollama and Qwen2.5-Coder.
 - Source citations, citation identifier validation, and latency metrics.
-- Interactive CLI and automated regression tests.
+- Interactive CLI and FastAPI REST endpoints for indexing, search, and chat.
+- Pydantic contracts, lifespan-managed services, dependency injection, and Swagger UI.
+- Automated regression and mocked HTTP API tests.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[Source Repository] --> B[Merkle Snapshot and Change Detection]
+    CLI[CLI] --> A[Source Repository]
+    API[FastAPI REST API] --> A
+    CLI --> F[User Query]
+    API --> F
+    A --> B[Merkle Snapshot and Change Detection]
     B --> C[AST Chunking and Content Hash Comparison]
     C --> D[Selective Embedding Generation]
     D --> E[(PostgreSQL + pgvector)]
     C -->|Metadata and stale chunks| E
-    F[User Query] --> G[Query Embedding]
+    F --> G[Query Embedding]
     G --> H[Semantic Retrieval]
     E --> H
     H --> I[Context and Prompt Builder]
@@ -46,9 +52,11 @@ Incremental indexing compares repository fingerprints, processes affected files,
 | Vector search | HNSW, cosine similarity |
 | Change detection | Merkle trees, SHA-256 |
 | Local inference | Ollama, Qwen2.5-Coder 3B |
+| REST API | FastAPI, Uvicorn, Pydantic |
+| API documentation | OpenAPI, Swagger UI |
 | HTTP client | HTTPX |
 | Infrastructure | Docker Compose |
-| Testing | Pytest, unittest.mock |
+| Testing | Pytest, unittest.mock, FastAPI TestClient |
 
 ## Project Structure
 
@@ -56,12 +64,14 @@ Incremental indexing compares repository fingerprints, processes affected files,
 CodePilot/
 ├── backend/
 │   ├── app/
+│   │   ├── api/          # Request schemas and dependency injection
 │   │   ├── indexing/     # AST parsing, snapshots, incremental indexing
 │   │   ├── embeddings/   # Embedding generation and similarity
 │   │   ├── retrieval/    # Semantic search
 │   │   ├── storage/      # Vector storage, snapshots and SQL schema
 │   │   ├── llm/          # Local model inference
-│   │   └── rag/          # Context, prompts, orchestration and citations
+│   │   ├── rag/          # Context, prompts, orchestration and citations
+│   │   └── main.py       # FastAPI endpoints and lifespan
 │   ├── tests/
 │   └── requirements.txt
 ├── cli.py
@@ -130,6 +140,34 @@ Type `exit` or `quit` to end interactive chat. Repeating the index command synch
 
 **Note:** Use a dedicated database for a single repository. Initial synchronization can remove stale existing chunks; do not reuse a database containing another project's index.
 
+## REST API Usage
+
+With PostgreSQL and Ollama running, start the API from the repository root:
+
+```powershell
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open [Swagger UI](http://127.0.0.1:8000/docs) to execute requests interactively.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/health` | Application liveness |
+| POST | `/index` | Synchronize the configured repository (no body) |
+| POST | `/search` | Retrieve relevant code chunks and similarity scores |
+| POST | `/chat` | Generate an answer with sources, citations, and latency metrics |
+
+Run `/index` before searching or chatting. Example PowerShell request:
+
+```powershell
+$body = @{ query = "How does incremental indexing work?"; top_k = 5 } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/chat" -Method Post -ContentType "application/json" -Body $body
+```
+
+Search and chat accept a nonblank query (up to 4,000 characters) and `top_k` from 1 to 20 (default 5). Invalid input returns HTTP 422. Repository changes during indexing can return 409; dependency failures can return 503; unexpected errors can return 500.
+
+The API initializes shared services once per worker using FastAPI lifespan and retrieves them through dependency injection. It uses explicit response schemas to separate internal data models from client contracts. The CLI remains independently usable.
+
 ## Performance
 
 Preliminary measurements on Windows 11 with an NVIDIA GTX 1650 Ti (4 GB VRAM) and 16 GB RAM:
@@ -151,7 +189,22 @@ These are individual development measurements, not production guarantees. Indexi
 python -m pytest backend/tests -q
 ```
 
-**61 reported passing automated tests**, covering indexing, embeddings, RAG, inference failure handling, Merkle trees, and change detection.
+Run the API tests separately:
+
+```powershell
+python -m pytest backend/tests/test_api.py -v
+```
+
+| Test area | Expected count |
+|---|---:|
+| Indexing and chunking | 13 |
+| Embeddings and similarity | 11 |
+| RAG pipeline | 26 |
+| Incremental indexing | 11 |
+| REST API | 14 |
+| Total | 75 |
+
+API tests mock services to verify validation, serialization, dependency invocation, and error handling without database or LLM calls. They do not exercise the actual lifespan startup or live dependencies. Verify the final passing count with pytest.
 
 Manual synchronization checks passed for unchanged repositories, new files, modified functions, shifted line numbers, and deleted files.
 
@@ -164,13 +217,16 @@ Manual synchronization checks passed for unchanged repositories, new files, modi
 - Raw source code is stored locally in PostgreSQL; production authentication is pending.
 - Embedding model changes require rebuilding the index. Formal quality evaluation, load testing, and automated transaction/concurrency tests are pending.
 
+- Localhost-only API with synchronous endpoints and a single worker; no authentication, rate limiting, streaming, or background indexing.
+- Health checks do not verify dependency readiness. Concurrent inference protection and granular service exceptions remain pending.
+
 ## Roadmap
 
 - [x] Day 1 — Repository scanning and AST indexing
 - [x] Day 2 — Embeddings and persistent vector search
 - [x] Day 3 — RAG and local LLM integration
 - [x] Day 4 — Incremental indexing and Merkle trees
-- [ ] Day 5 — FastAPI backend
+- [x] Day 5 — FastAPI backend
 - [ ] Day 6 — VS Code extension
 - [ ] Day 7 — Fill-in-the-middle code completion
 - [ ] Day 8 — Agent architecture and tool calling
