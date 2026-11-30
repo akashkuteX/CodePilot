@@ -1,11 +1,10 @@
 import * as vscode from "vscode";
 import { randomBytes } from "node:crypto";
 import { ApiClient } from "./apiClient";
-import { HostMessage } from "./types";
+import { HostMessage, OpenSourceRequest } from "./types";
+import { openSource } from "./sourceNavigator";
 
-
-export class ChatViewProvider
-    implements vscode.WebviewViewProvider {
+export class ChatViewProvider implements vscode.WebviewViewProvider {
 
     public static readonly viewType = "codepilot.chatView";
 
@@ -16,8 +15,7 @@ export class ChatViewProvider
         private readonly apiClient: ApiClient
     ) {}
 
-
-    // Initialize the webview and register message listeners
+    // Initialize the webview.
     public resolveWebviewView(
         webviewView: vscode.WebviewView
     ): void {
@@ -27,20 +25,18 @@ export class ChatViewProvider
         webview.options = {
             enableScripts: true,
             localResourceRoots: [
-                vscode.Uri.joinPath(
-                    this.extensionUri,
-                    "media"
-                )
+                vscode.Uri.joinPath(this.extensionUri, "media")
             ]
         };
 
-        // Register the listener before loading the interface
+        // Listen for messages from the webview.
         const subscription = webview.onDidReceiveMessage(
             async (message: unknown) => {
                 await this.handleMessage(webview, message);
             }
         );
 
+        // Clean up the listener when the view is disposed.
         webviewView.onDidDispose(() => {
             subscription.dispose();
         });
@@ -48,8 +44,7 @@ export class ChatViewProvider
         webview.html = this.getHtml(webview);
     }
 
-
-    // Send a typed message to the webview
+    // Send a typed message to the webview.
     private async sendMessage(
         webview: vscode.Webview,
         message: HostMessage
@@ -58,13 +53,13 @@ export class ChatViewProvider
         await webview.postMessage(message);
     }
 
-
-    // Validate and route incoming messages
+    // Handle incoming webview messages.
     private async handleMessage(
         webview: vscode.Webview,
         rawMessage: unknown
     ): Promise<void> {
 
+        // Validate the incoming message.
         if (
             typeof rawMessage !== "object" ||
             rawMessage === null
@@ -75,9 +70,39 @@ export class ChatViewProvider
         const message = rawMessage as {
             type?: unknown;
             query?: unknown;
+            source?: unknown;
         };
 
-        // Reject unsupported message types
+        // Handle source navigation independently.
+        if (message.type === "openSource") {
+
+            try {
+
+                if (
+                    typeof message.source !== "object" ||
+                    message.source === null
+                ) {
+                    throw new Error("Invalid source information.");
+                }
+
+                await openSource(
+                    message.source as OpenSourceRequest
+                );
+
+            } catch (error) {
+
+                await this.sendMessage(webview, {
+                    type: "error",
+                    message: error instanceof Error
+                        ? error.message
+                        : "Unable to open source file."
+                });
+            }
+
+            return;
+        }
+
+        // Reject unsupported message types.
         if (
             message.type !== "health" &&
             message.type !== "index" &&
@@ -87,7 +112,7 @@ export class ChatViewProvider
             return;
         }
 
-        // Prevent overlapping operations
+        // Prevent simultaneous backend requests.
         if (this.busy) {
             return;
         }
@@ -103,6 +128,7 @@ export class ChatViewProvider
 
             switch (message.type) {
 
+                // Check backend connectivity.
                 case "health": {
 
                     const data = await this.apiClient.health();
@@ -115,6 +141,7 @@ export class ChatViewProvider
                     break;
                 }
 
+                // Synchronize the repository index.
                 case "index": {
 
                     const data = await this.apiClient.index();
@@ -130,7 +157,7 @@ export class ChatViewProvider
                 case "search":
                 case "chat": {
 
-                    // Validate the query at runtime
+                    // Validate the user query.
                     if (
                         typeof message.query !== "string" ||
                         !message.query.trim() ||
@@ -141,10 +168,10 @@ export class ChatViewProvider
 
                     const query = message.query.trim();
 
+                    // Execute semantic search.
                     if (message.type === "search") {
 
-                        const data =
-                            await this.apiClient.search(query);
+                        const data = await this.apiClient.search(query);
 
                         await this.sendMessage(webview, {
                             type: "searchResponse",
@@ -153,8 +180,8 @@ export class ChatViewProvider
 
                     } else {
 
-                        const data =
-                            await this.apiClient.chat(query);
+                        // Execute the RAG pipeline.
+                        const data = await this.apiClient.chat(query);
 
                         await this.sendMessage(webview, {
                             type: "chatResponse",
@@ -168,6 +195,7 @@ export class ChatViewProvider
 
         } catch (error) {
 
+            // Forward errors to the webview.
             await this.sendMessage(webview, {
                 type: "error",
                 message: error instanceof Error
@@ -177,6 +205,7 @@ export class ChatViewProvider
 
         } finally {
 
+            // Restore the interface after processing.
             this.busy = false;
 
             await this.sendMessage(webview, {
@@ -186,10 +215,10 @@ export class ChatViewProvider
         }
     }
 
-
-    // Generate the webview HTML
+    // Generate the webview HTML.
     private getHtml(webview: vscode.Webview): string {
 
+        // Generate a unique nonce for script security.
         const nonce = randomBytes(16).toString("hex");
 
         const scriptUri = webview.asWebviewUri(
@@ -211,20 +240,29 @@ export class ChatViewProvider
         return `
             <!DOCTYPE html>
             <html lang="en">
+
             <head>
+
                 <meta charset="UTF-8">
 
-                <meta name="viewport"
-                      content="width=device-width, initial-scale=1.0">
+                <meta
+                    name="viewport"
+                    content="width=device-width, initial-scale=1.0"
+                >
 
-                <meta http-equiv="Content-Security-Policy"
-                      content="default-src 'none';
-                      style-src ${webview.cspSource};
-                      script-src 'nonce-${nonce}';">
+                <meta
+                    http-equiv="Content-Security-Policy"
+                    content="
+                        default-src 'none';
+                        style-src ${webview.cspSource};
+                        script-src 'nonce-${nonce}';
+                    "
+                >
 
                 <link rel="stylesheet" href="${styleUri}">
 
                 <title>CodePilot</title>
+
             </head>
 
             <body>
@@ -235,13 +273,22 @@ export class ChatViewProvider
                 </header>
 
                 <div class="toolbar">
-                    <button id="healthButton">Reconnect</button>
-                    <button id="indexButton">Index Repository</button>
+
+                    <button id="healthButton">
+                        Reconnect
+                    </button>
+
+                    <button id="indexButton">
+                        Index Repository
+                    </button>
+
                 </div>
 
-                <div id="messages"
-                     role="log"
-                     aria-live="polite"></div>
+                <div
+                    id="messages"
+                    role="log"
+                    aria-live="polite"
+                ></div>
 
                 <div id="loading" hidden>
                     Processing request...
@@ -252,21 +299,30 @@ export class ChatViewProvider
                     <textarea
                         id="query"
                         placeholder="Ask about your codebase..."
-                        maxlength="4000">
-                    </textarea>
+                        maxlength="4000"
+                    ></textarea>
 
                     <div class="actions">
-                        <button id="searchButton">Search</button>
-                        <button id="sendButton">Send</button>
+
+                        <button id="searchButton">
+                            Search
+                        </button>
+
+                        <button id="sendButton">
+                            Send
+                        </button>
+
                     </div>
 
                 </div>
 
-                <script nonce="${nonce}"
-                        src="${scriptUri}">
-                </script>
+                <script
+                    nonce="${nonce}"
+                    src="${scriptUri}"
+                ></script>
 
             </body>
+
             </html>
         `;
     }

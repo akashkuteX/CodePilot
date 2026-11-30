@@ -86,7 +86,8 @@ export type WebviewMessage =
     | { type: "health" }
     | { type: "index" }
     | { type: "search"; query: string }
-    | { type: "chat"; query: string };
+    | { type: "chat"; query: string }
+    | { type: "openSource"; source: OpenSourceRequest };
 
 
 // Messages sent from the extension host to the webview
@@ -97,3 +98,9 @@ export type HostMessage =
     | { type: "chatResponse"; data: ChatResponse }
     | { type: "loading"; active: boolean }
     | { type: "error"; message: string };
+
+export interface OpenSourceRequest {
+    file_path: string;
+    start_line: number;
+    end_line: number;
+}
