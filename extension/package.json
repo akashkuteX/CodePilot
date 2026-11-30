@@ -1,0 +1,46 @@
+{
+    "name": "codepilot",
+    "displayName": "CodePilot",
+    "description": "Local-first AI coding assistant",
+    "version": "0.0.1",
+    "publisher": "akashkute",
+    "engines": {
+        "vscode": "^1.90.0"
+    },
+    "categories": [
+        "Other"
+    ],
+    "activationEvents": [
+        "onView:codepilot.chatView"
+    ],
+    "main": "./out/extension.js",
+    "contributes": {
+        "viewsContainers": {
+            "activitybar": [
+                {
+                    "id": "codepilot",
+                    "title": "CodePilot",
+                    "icon": "media/icon.svg"
+                }
+            ]
+        },
+        "views": {
+            "codepilot": [
+                {
+                    "type": "webview",
+                    "id": "codepilot.chatView",
+                    "name": "CodePilot Chat"
+                }
+            ]
+        }
+    },
+    "scripts": {
+        "compile": "tsc -p ./",
+        "watch": "tsc -watch -p ./"
+    },
+    "devDependencies": {
+        "@types/node": "^22.0.0",
+        "@types/vscode": "1.90.0",
+        "typescript": "^5.9.0"
+    }
+}
