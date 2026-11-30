@@ -1,0 +1,172 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 12px;
+    height: 100vh;
+
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size);
+
+    color: var(--vscode-foreground);
+    background: var(--vscode-sideBar-background);
+}
+
+header h2 {
+    margin: 0 0 6px;
+}
+
+#status {
+    margin: 0;
+    font-size: 12px;
+}
+
+.connected {
+    color: var(--vscode-testing-iconPassed);
+}
+
+.disconnected {
+    color: var(--vscode-errorForeground);
+}
+
+.toolbar,
+.actions {
+    display: flex;
+    gap: 8px;
+}
+
+button {
+    flex: 1;
+    padding: 8px;
+
+    border: none;
+    border-radius: 4px;
+
+    color: var(--vscode-button-foreground);
+    background: var(--vscode-button-background);
+
+    cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+    background: var(--vscode-button-hoverBackground);
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+#messages {
+    flex: 1;
+    min-height: 0;
+
+    overflow-y: auto;
+
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.message {
+    padding: 10px;
+    border-radius: 6px;
+
+    background: var(--vscode-editor-background);
+}
+
+.message.user {
+    background: var(--vscode-input-background);
+}
+
+.message.error {
+    border-left: 3px solid var(--vscode-errorForeground);
+}
+
+.message-label {
+    margin-bottom: 8px;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.message-body {
+    line-height: 1.6;
+
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.sources {
+    margin-top: 12px;
+    padding-top: 8px;
+
+    border-top: 1px solid var(--vscode-panel-border);
+
+    font-size: 12px;
+}
+
+.source {
+    margin-top: 6px;
+
+    color: var(--vscode-textLink-foreground);
+
+    overflow-wrap: anywhere;
+}
+
+.warning {
+    margin-top: 8px;
+
+    color: var(--vscode-editorWarning-foreground);
+
+    font-size: 11px;
+}
+
+.metrics {
+    margin-top: 10px;
+
+    color: var(--vscode-descriptionForeground);
+
+    font-size: 11px;
+}
+
+#loading {
+    padding: 8px;
+
+    color: var(--vscode-descriptionForeground);
+
+    font-size: 12px;
+}
+
+.input-container {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+textarea {
+    width: 100%;
+    min-height: 90px;
+
+    padding: 10px;
+
+    resize: vertical;
+
+    font-family: inherit;
+    font-size: inherit;
+
+    color: var(--vscode-input-foreground);
+    background: var(--vscode-input-background);
+
+    border: 1px solid var(--vscode-input-border, transparent);
+    border-radius: 4px;
+}
+
+textarea:focus {
+    outline: 1px solid var(--vscode-focusBorder);
+}
