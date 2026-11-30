@@ -170,3 +170,31 @@ textarea {
 textarea:focus {
     outline: 1px solid var(--vscode-focusBorder);
 }
+
+/* Clickable source navigation link. */
+.source-link {
+    display: block;
+    width: 100%;
+    background: transparent;
+    color: var(--vscode-textLink-foreground);
+    border: none;
+    padding: 6px 0;
+    margin-top: 4px;
+    text-align: left;
+    font-size: 12px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+/* Highlight the link on hover. */
+.source-link:hover {
+    background: transparent;
+    color: var(--vscode-textLink-activeForeground);
+    text-decoration: underline;
+}
+
+/* Support keyboard navigation. */
+.source-link:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+}

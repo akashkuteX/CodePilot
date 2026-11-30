@@ -136,17 +136,35 @@ function renderIndex(data) {
     addMessage("assistant", content);
 }
 
+// Create a clickable source navigation button.
+function createSourceButton(source, label) {
+    const button = document.createElement("button");
+
+    button.type = "button";
+    button.className = "source-link";
+    button.textContent = label;
+
+    // Send source information to the extension host.
+    button.addEventListener("click", () => {
+        vscode.postMessage({
+            type: "openSource",
+            source: {
+                file_path: source.file_path,
+                start_line: source.start_line,
+                end_line: source.end_line
+            }
+        });
+    });
+
+    return button;
+}
+
 
 // Render semantic search results
+// Display semantic search results.
 function renderSearch(data) {
-
     if (data.results.length === 0) {
-
-        addMessage(
-            "assistant",
-            "No search results found."
-        );
-
+        addMessage("assistant", "No search results found.");
         return;
     }
 
@@ -156,28 +174,35 @@ function renderSearch(data) {
     );
 
     data.results.forEach((result, index) => {
-
         const content = [
             `${index + 1}. ${result.symbol_name}`,
-            `${result.file_path}:${result.start_line}-${result.end_line}`,
             `Similarity: ${result.score.toFixed(3)}`,
             "",
             result.code
         ].join("\n");
 
-        addMessage("assistant", content);
+        const container = addMessage("assistant", content);
+
+        // Create a clickable file reference.
+        const label =
+            `${result.file_path}:` +
+            `${result.start_line}-${result.end_line}`;
+
+        const sourceButton = createSourceButton(result, label);
+
+        container.appendChild(sourceButton);
     });
+
+    messages.scrollTop = messages.scrollHeight;
 }
 
 
 // Render the RAG response
+// Display the generated RAG response.
 function renderChat(data) {
+    const container = addMessage("assistant", data.answer);
 
-    const container = addMessage(
-        "assistant",
-        data.answer
-    );
-
+    // Identify valid source citations.
     const validCitations = new Set(
         data.citations.valid_citations
     );
@@ -186,9 +211,8 @@ function renderChat(data) {
         source => validCitations.has(source.source_id)
     );
 
-    // Display valid source references
+    // Display clickable source citations.
     if (citedSources.length > 0) {
-
         const sources = document.createElement("div");
         sources.className = "sources";
 
@@ -198,38 +222,39 @@ function renderChat(data) {
         sources.appendChild(heading);
 
         citedSources.forEach(source => {
-
-            const item = document.createElement("div");
-            item.className = "source";
-
-            item.textContent =
+            const label =
                 `[Source ${source.source_id}] ` +
                 `${source.file_path}:` +
                 `${source.start_line}-${source.end_line}`;
 
-            sources.appendChild(item);
+            const sourceButton = createSourceButton(
+                source,
+                label
+            );
+
+            sources.appendChild(sourceButton);
         });
 
         container.appendChild(sources);
     }
 
-    // Warn about missing or invalid citations
+    // Warn about missing or invalid citations.
     if (
         !data.citations.has_citations ||
         data.citations.invalid_citations.length > 0
     ) {
-
         const warning = document.createElement("div");
-        warning.className = "warning";
 
+        warning.className = "warning";
         warning.textContent =
             "Warning: Missing or invalid source citations.";
 
         container.appendChild(warning);
     }
 
-    // Display RAG performance metrics
+    // Display performance metrics.
     const metrics = document.createElement("div");
+
     metrics.className = "metrics";
 
     metrics.textContent =
