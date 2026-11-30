@@ -80,3 +80,20 @@ export interface ChatResponse {
     citations: CitationResponse;
     metrics: MetricsResponse;
 }
+
+// Messages sent from the webview to the extension host
+export type WebviewMessage =
+    | { type: "health" }
+    | { type: "index" }
+    | { type: "search"; query: string }
+    | { type: "chat"; query: string };
+
+
+// Messages sent from the extension host to the webview
+export type HostMessage =
+    | { type: "healthResponse"; data: HealthResponse }
+    | { type: "indexResponse"; data: IndexResponse }
+    | { type: "searchResponse"; data: SearchResponse }
+    | { type: "chatResponse"; data: ChatResponse }
+    | { type: "loading"; active: boolean }
+    | { type: "error"; message: string };

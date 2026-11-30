@@ -1,18 +1,25 @@
 import * as vscode from "vscode";
 import { ChatViewProvider } from "./chatViewProvider";
+import { ApiClient } from "./apiClient";
 
 
-// Initialize the CodePilot extension
+// Initialize extension functionality
 export function activate(
     context: vscode.ExtensionContext
 ): void {
 
     console.log("CodePilot extension activated");
 
-    // Create the sidebar provider
-    const provider = new ChatViewProvider();
+    // Initialize the HTTP client
+    const apiClient = new ApiClient();
 
-    // Register the provider with VS Code
+    // Inject dependencies into the provider
+    const provider = new ChatViewProvider(
+        context.extensionUri,
+        apiClient
+    );
+
+    // Register the sidebar provider
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider(
             ChatViewProvider.viewType,
