@@ -3,6 +3,7 @@ from fastapi import Request
 from ..retrieval.persistent_search import PersistentSearchEngine
 from ..indexing.incremental_indexer import IncrementalIndexer
 from ..rag.engine import RAGEngine
+from backend.app.completion.service import CompletionService
 
 
 # Retrieve the initialized search engine
@@ -23,3 +24,9 @@ def get_rag_engine(request: Request) -> RAGEngine:
 # Retrieve the configured repository path
 def get_repo_path(request: Request) -> str:
     return request.app.state.repo_path
+
+def get_completion_service(
+    request: Request
+) -> CompletionService:
+
+    return request.app.state.completion_service

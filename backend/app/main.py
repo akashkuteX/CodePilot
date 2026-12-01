@@ -31,6 +31,14 @@ from .api.dependencies import (
     get_search_engine,
     get_rag_engine
 )
+from backend.app.completion.service import CompletionService
+
+from backend.app.api.dependencies import get_completion_service
+
+from backend.app.api.schemas import (
+    CompletionRequest,
+    CompletionResponse
+)
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +82,7 @@ async def lifespan(app: FastAPI):
     app.state.repo_path = str(
         Path(__file__).resolve().parents[2]
     )
+    app.state.completion_service = CompletionService()
 
     print("CodePilot services initialized.")
 
@@ -87,6 +96,7 @@ async def lifespan(app: FastAPI):
         del app.state.indexer
         del app.state.rag_engine
         del app.state.repo_path
+        del app.state.completion_service
 
         print("CodePilot services stopped.")
 
@@ -254,3 +264,46 @@ def chat(
             status_code=500,
             detail="Chat request failed"
         )
+
+@app.post(
+    "/complete",
+    response_model=CompletionResponse
+)
+def complete_code(
+    body: CompletionRequest,
+    service: CompletionService = Depends(
+        get_completion_service
+    )
+):
+    try:
+        result = service.complete(
+            prefix=body.prefix,
+            suffix=body.suffix
+        )
+
+        return CompletionResponse(
+            completion=result.completion,
+            total_latency=result.total_latency,
+            generation_latency=result.generation_latency,
+            generated_tokens=result.generated_tokens
+        )
+
+    except RuntimeError as exc:
+
+        # Reject overlapping completion requests
+        if str(exc) == "Completion service is busy.":
+            raise HTTPException(
+                status_code=429,
+                detail="Completion service is busy."
+            ) from exc
+
+        raise HTTPException(
+            status_code=503,
+            detail="Completion service unavailable."
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Code completion failed."
+        ) from exc

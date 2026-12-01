@@ -91,3 +91,16 @@ class ChatResponse(BaseModel):
     sources: list[SourceResponse]
     citations: CitationResponse
     metrics: MetricsResponse
+
+class CompletionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prefix: str = Field(max_length=3000)
+    suffix: str = Field(default="", max_length=1000)
+
+
+class CompletionResponse(BaseModel):
+    completion: str
+    total_latency: float
+    generation_latency: float
+    generated_tokens: int
