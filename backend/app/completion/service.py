@@ -24,6 +24,13 @@ class CompletionService:
         self.timeout = 30
         self.lock = Lock()
 
+        # Reuse HTTP connections across requests
+        self.client = httpx.Client(
+            base_url=self.base_url,
+            timeout=self.timeout,
+            trust_env=False
+        )
+
     def complete(
         self,
         prefix: str,
@@ -32,12 +39,13 @@ class CompletionService:
 
         start = time.perf_counter()
 
-        # Preserve code closest to the cursor
+        # Limit surrounding code context
         prefix = prefix[-3000:]
         suffix = suffix[:1000]
 
         prompt = build_fim_prompt(prefix, suffix)
 
+        # Configure FIM inference
         payload = {
             "model": self.model,
             "prompt": prompt,
@@ -59,27 +67,54 @@ class CompletionService:
             }
         }
 
-        # Reject overlapping completion requests
+        # Prevent concurrent completion requests
         if not self.lock.acquire(blocking=False):
-            raise RuntimeError("Completion service is busy.")
+            raise RuntimeError(
+                "Completion service is busy."
+            )
 
         try:
-            response = httpx.post(
-                f"{self.base_url}/api/generate",
-                json=payload,
-                timeout=self.timeout
+            # Send request using persistent HTTP client
+            response = self.client.post(
+                "/api/generate",
+                json=payload
             )
 
             response.raise_for_status()
             data = response.json()
 
+            # Calculate total backend latency
+            total_latency = time.perf_counter() - start
+
+            # Log inference performance
+            print({
+                "backend_ms": round(
+                    total_latency * 1000, 2
+                ),
+                "ollama_ms": data.get(
+                    "total_duration", 0
+                ) / 1e6,
+                "loading_ms": data.get(
+                    "load_duration", 0
+                ) / 1e6,
+                "prompt_ms": data.get(
+                    "prompt_eval_duration", 0
+                ) / 1e6,
+                "generation_ms": data.get(
+                    "eval_duration", 0
+                ) / 1e6
+            })
+
+            # Return completion and performance metrics
             return CompletionResult(
                 completion=data["response"],
-                total_latency=time.perf_counter() - start,
+                total_latency=total_latency,
                 generation_latency=data.get(
                     "eval_duration", 0
                 ) / 1e9,
-                generated_tokens=data.get("eval_count", 0)
+                generated_tokens=data.get(
+                    "eval_count", 0
+                )
             )
 
         except httpx.TimeoutException as exc:
@@ -93,4 +128,9 @@ class CompletionService:
             ) from exc
 
         finally:
+            # Release lock even if inference fails
             self.lock.release()
+
+    def close(self):
+        # Release persistent HTTP connections
+        self.client.close()
