@@ -1,6 +1,6 @@
 # CodePilot — AI-Native Coding Assistant
 
-CodePilot is a local-first, repository-aware AI coding assistant that combines semantic code search, Retrieval-Augmented Generation (RAG), incremental indexing, and local LLM inference to provide context-aware assistance directly from a developer's codebase through a CLI, REST API, and VS Code extension.
+CodePilot is a local-first, repository-aware AI coding assistant that combines semantic code search, Retrieval-Augmented Generation (RAG), incremental indexing, local LLM inference, and fill-in-the-middle (FIM) completion to provide context-aware assistance directly from a developer's codebase through a CLI, REST API, and VS Code extension.
 
 Built using open-source tools and local infrastructure, without paid LLM APIs.
 
@@ -22,6 +22,10 @@ Built using open-source tools and local infrastructure, without paid LLM APIs.
 - Clickable search results and valid chat citations with editor line selection.
 - Workspace path containment and symbolic-link validation for source navigation.
 - Automated backend regression and mocked HTTP API tests, plus manual extension integration checks.
+
+- Inline Python code completion with ghost text and Tab acceptance.
+- Debounced requests, client-side cancellation, stale document checks, and completion concurrency protection.
+- Persistent HTTPX connections for low-latency local completion.
 
 ## Architecture
 
@@ -54,6 +58,22 @@ Incremental indexing compares repository fingerprints, processes affected files,
 
 The VS Code webview sends messages to the extension host, which calls the local FastAPI backend. Search returns retrieved chunks without LLM generation; chat builds context and generates an answer. Source navigation runs locally in the extension host without a backend request.
 
+### Inline completion flow
+
+```mermaid
+flowchart LR
+    A[Python editor] --> B[350 ms debounce]
+    B --> C[Prefix and suffix]
+    C --> D[POST /complete]
+    D --> E[Concurrency guard and FIM prompt]
+    E --> F[Persistent HTTPX client]
+    F --> G[Ollama Qwen2.5-Coder 0.5B Base]
+    G --> H[Cancellation and document version checks]
+    H --> I[Ghost text]
+```
+
+The extension sends up to 3,000 prefix characters and 1,000 suffix characters. The backend constructs a raw FIM prompt using prefix, suffix and middle tokens. The completion model uses a 2,048-token context window, a 32-token generation budget, temperature 0.1 and a 10-minute keep-alive. A shared HTTPX client reuses connections and disables environment proxy configuration for local Ollama. FastAPI closes the client on shutdown. A nonblocking lock rejects overlapping completion requests with HTTP 429; cancelled or stale suggestions are discarded by the extension.
+
 ## Technology Stack
 
 | Component | Technology |
@@ -63,7 +83,8 @@ The VS Code webview sends messages to the extension host, which calls the local 
 | Database | PostgreSQL 16, pgvector |
 | Vector search | HNSW, cosine similarity |
 | Change detection | Merkle trees, SHA-256 |
-| Local inference | Ollama, Qwen2.5-Coder 3B |
+| RAG inference | Ollama, Qwen2.5-Coder 3B |
+| Inline completion | Ollama, Qwen2.5-Coder 0.5B Base, FIM |
 | REST API | FastAPI, Uvicorn, Pydantic |
 | API documentation | OpenAPI, Swagger UI |
 | Backend HTTP client | HTTPX |
@@ -86,6 +107,7 @@ CodePilot/
 │   │   ├── storage/      # Vector storage, snapshots and SQL schema
 │   │   ├── llm/          # Local model inference
 │   │   ├── rag/          # Context, prompts, orchestration and citations
+│   │   ├── completion/   # FIM prompts, models and inference service
 │   │   └── main.py       # FastAPI endpoints and lifespan
 │   ├── tests/
 │   └── requirements.txt
@@ -95,6 +117,8 @@ CodePilot/
 │   │   ├── apiClient.ts        # Typed backend HTTP client
 │   │   ├── chatViewProvider.ts # Webview and message orchestration
 │   │   ├── sourceNavigator.ts  # Validated editor navigation
+│   │   ├── inlineCompletionProvider.ts # Inline suggestions
+│   │   ├── debounce.ts        # Cancellation-aware delay
 │   │   └── types.ts            # API and message contracts
 │   ├── media/
 │   │   ├── icon.svg
@@ -141,9 +165,12 @@ Never commit `.env` or credentials.
 docker compose up -d
 Get-Content backend/app/storage/schema.sql -Raw | docker exec -i codepilot-postgres psql -v ON_ERROR_STOP=1 -U codepilot -d codepilot
 ollama pull qwen2.5-coder:3b
+ollama pull qwen2.5-coder:0.5b-base
 ```
 
 Ensure Ollama is running. The embedding model downloads automatically on first initialization.
+
+The completion model can be configured with `OLLAMA_COMPLETION_MODEL` (default `qwen2.5-coder:0.5b-base`).
 
 ## CLI Usage
 
@@ -184,6 +211,7 @@ Open [Swagger UI](http://127.0.0.1:8000/docs) to execute requests interactively.
 | POST | `/index` | Synchronize the configured repository (no body) |
 | POST | `/search` | Retrieve relevant code chunks and similarity scores |
 | POST | `/chat` | Generate an answer with sources, citations, and latency metrics |
+| POST | `/complete` | Generate inline code from prefix and suffix |
 
 Run `/index` before searching or chatting. Example PowerShell request:
 
@@ -195,6 +223,15 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8000/chat" -Method Post -ContentType "a
 Search and chat accept a nonblank query (up to 4,000 characters) and `top_k` from 1 to 20 (default 5). Invalid input returns HTTP 422. Repository changes during indexing can return 409; dependency failures can return 503; unexpected errors can return 500.
 
 The API initializes shared services once per worker using FastAPI lifespan and retrieves them through dependency injection. It uses explicit response schemas to separate internal data models from client contracts. The CLI remains independently usable.
+
+### Code completion API
+
+```powershell
+$body = @{ prefix = "def add(a, b):`n    "; suffix = "" } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/complete" -Method Post -ContentType "application/json" -Body $body | Format-List
+```
+
+The response contains `completion`, `total_latency` (seconds), `generation_latency` (seconds), and `generated_tokens`. Prefix is required (maximum 3,000 characters); suffix defaults to an empty string (maximum 1,000 characters). Whitespace is preserved. Invalid input returns 422, busy inference returns 429, unavailable inference returns 503, and unexpected failures return 500. Completion does not require repository indexing.
 
 ## VS Code Extension Usage
 
@@ -252,6 +289,10 @@ The navigator rejects absolute paths, paths escaping the workspace, symbolic lin
 
 These checks mitigate ordinary path traversal; they are not a complete filesystem sandbox. The workspace must match the repository indexed by the backend. The current backend indexes its own configured repository, not whichever file is active in VS Code.
 
+### 5. Inline code completion
+
+Open a local Python file in the development host, type a function declaration such as `def is_even(n):`, press Enter and pause. CodePilot can display a ghost-text suggestion; press Tab to accept it. Ensure VS Code inline suggestions are enabled. Disable competing completion extensions when isolating CodePilot behavior.
+
 ### Troubleshooting
 
 If the sidebar reports a disconnected backend, verify the API directly:
@@ -261,6 +302,8 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 10
 ```
 
 Wait for backend initialization to finish, then click **Reconnect** or reload the testing window. If a chat answer has missing or invalid citations, the extension displays a warning; use Search to inspect retrieved code directly.
+
+If ghost text is missing, check the FastAPI logs for `/complete` requests. HTTP 429 means another completion is running; HTTP 200 does not guarantee that the editor displays a suggestion. Check cancellation, document changes and inline suggestion settings. Use `ollama ps` to inspect model residency. Cold starts can be slower than warm requests.
 
 ## Performance
 
@@ -279,6 +322,18 @@ Preliminary measurements on Windows 11 with an NVIDIA GTX 1650 Ti (4 GB VRAM) an
 
 These are individual development measurements, not production guarantees. Indexing latency excludes embedding model initialization; comparative speedup against full indexing has not yet been measured. The CLI and extension observations use different requests or runtime conditions and do not isolate extension overhead. Formal benchmarking is pending.
 
+### Day 7: Completion latency optimization
+
+| Metric | Before | After |
+|---|---:|---:|
+| Mean backend latency | 2,583.4 ms | 223.2 ms |
+| Latency reduction | — | 91.4% |
+| Speedup | — | 11.6x |
+| Mean backend minus Ollama duration | Not measured directly | 1.92 ms |
+| Estimated warm latency including 350 ms debounce | 2,933 ms | 573 ms |
+
+Baseline: five sequential requests, each generating 32 tokens. After optimization: three logged warm requests (177.56, 222.90 and 269.07 ms). The change combined persistent HTTPX client reuse and `trust_env=False`; their individual contributions were not isolated. The model was observed running fully on GPU. Estimated editor latency excludes additional transport and rendering overhead; it is not a measured end-to-end percentile or production SLA. Formal evaluation remains pending.
+
 ## Testing
 
 ```powershell
@@ -291,14 +346,13 @@ Run the API tests separately:
 python -m pytest backend/tests/test_api.py -v
 ```
 
-| Test area | Expected count |
-|---|---:|
-| Indexing and chunking | 13 |
-| Embeddings and similarity | 11 |
-| RAG pipeline | 26 |
-| Incremental indexing | 11 |
-| REST API | 14 |
-| Total | 75 |
+**Latest verified result: 83 passing backend tests.**
+
+Day 7 adds four FIM prompt tests, six completion service tests and six completion API tests. Coverage includes whitespace preservation, context limits, concurrency rejection, timeout handling, lock release and HTTP status mapping. The actual suite contains 83 tests; the earlier planned total of 91 was not verified.
+
+```powershell
+python -m pytest backend/tests/test_completion_prompts.py backend/tests/test_completion_service.py backend/tests/test_completion_api.py -v
+```
 
 API tests mock services to verify validation, serialization, dependency invocation, and error handling without database or LLM calls. They do not exercise the actual lifespan startup or live dependencies. Verify the final passing count with pytest.
 
@@ -318,7 +372,9 @@ The development session verified backend connectivity, semantic search, chat gen
 - [ ] Loading state and keyboard behavior
 - [ ] Rejection of invalid paths and line ranges
 
-The extension checks are manual, not part of the 75 expected backend tests. Automated extension tests and a complete negative-path security test suite are pending.
+Day 7 manual integration checks passed: ghost text appears, Tab accepts suggestions, rapid typing does not insert outdated suggestions, suggestions appear across different functions, and RAG chat still works.
+
+The extension checks are manual, not part of the 83 passing backend tests. Automated extension tests and a complete negative-path security test suite are pending.
 
 ## Current Limitations
 
@@ -329,11 +385,15 @@ The extension checks are manual, not part of the 75 expected backend tests. Auto
 - Raw source code is stored locally in PostgreSQL; production authentication is pending.
 - Embedding model changes require rebuilding the index. Formal quality evaluation, load testing, and automated transaction/concurrency tests are pending.
 - Localhost-only API with synchronous endpoints and a single worker in the documented launch configuration; no authentication, rate limiting, streaming, or background indexing.
-- Health checks do not verify dependency readiness. Concurrent inference protection and granular service exceptions remain pending.
+- Health checks do not verify dependency readiness. Completion requests have a per-process concurrency guard; shared protection across chat and completion, and more granular service exceptions, remain pending.
 - Extension navigation requires a single local workspace matching the backend's configured repository; arbitrary workspace indexing is not implemented.
 - Chat citations can be missing or invalid, and retrieved chunks passing a similarity threshold are not necessarily relevant.
 - Observed extension chat backend latency of 45–56 seconds requires investigation.
-- No persistent extension chat history, Marketplace release, inline completion, agentic tool execution, or automated code editing yet.
+- No persistent extension chat history, Marketplace release, agentic tool execution, or automated code editing yet.
+
+- Inline completion is Python-only; the 32-token budget can truncate suggestions, and generated code is not syntax-validated.
+- Client cancellation does not propagate reliably to synchronous backend inference; overlapping requests can still return 429. No completion retry or response cache is implemented.
+- Warm latency results use small samples; cold starts, larger prompts and competing model workloads may increase latency.
 
 ## Roadmap
 
@@ -343,7 +403,7 @@ The extension checks are manual, not part of the 75 expected backend tests. Auto
 - [x] Day 4 — Incremental indexing and Merkle trees
 - [x] Day 5 — FastAPI backend
 - [x] Day 6 — VS Code extension
-- [ ] Day 7 — Fill-in-the-middle code completion
+- [x] Day 7 — Fill-in-the-middle code completion
 - [ ] Day 8 — Agent architecture and tool calling
 - [ ] Day 9 — Multi-file editing and approval workflows
 - [ ] Day 10 — Redis and caching
