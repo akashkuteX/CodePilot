@@ -3,7 +3,9 @@ import {
     HealthResponse,
     IndexResponse,
     SearchResponse,
-    ChatResponse
+    ChatResponse,
+    CompletionRequest,
+    CompletionResponse
 } from "./types";
 
 
@@ -19,7 +21,7 @@ export class ApiClient {
     private async request<T>(
         endpoint: string,
         method: "GET" | "POST" = "GET",
-        body?: QueryRequest,
+        body?: QueryRequest | CompletionRequest,
         timeout: number = 150000
     ): Promise<T> {
 
@@ -141,4 +143,18 @@ export class ApiClient {
             }
         );
     }
+
+    public complete(
+    prefix: string,
+    suffix: string
+): Promise<CompletionResponse> {
+
+    return this.request<CompletionResponse>(
+        "/complete",
+        "POST",
+        { prefix, suffix },
+        30000
+    );
 }
+}
+    

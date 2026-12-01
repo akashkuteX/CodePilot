@@ -11,8 +11,9 @@
         "Other"
     ],
     "activationEvents": [
-        "onView:codepilot.chatView"
-    ],
+    "onView:codepilot.chatView",
+    "onLanguage:python"
+],
     "main": "./out/extension.js",
     "contributes": {
         "viewsContainers": {

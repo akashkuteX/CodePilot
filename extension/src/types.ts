@@ -104,3 +104,15 @@ export interface OpenSourceRequest {
     start_line: number;
     end_line: number;
 }
+
+export interface CompletionRequest {
+    prefix: string;
+    suffix: string;
+}
+
+export interface CompletionResponse {
+    completion: string;
+    total_latency: number;
+    generation_latency: number;
+    generated_tokens: number;
+}
