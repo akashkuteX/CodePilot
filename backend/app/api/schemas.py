@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field, ConfigDict
+from typing import Any
 
 
 # Shared request contract for search and chat
@@ -104,3 +105,29 @@ class CompletionResponse(BaseModel):
     total_latency: float
     generation_latency: float
     generated_tokens: int
+
+class AgentRequest(BaseModel):
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        extra="forbid"
+    )
+
+    query: str = Field(
+        min_length=1,
+        max_length=2000
+    )
+
+
+class ToolExecutionResponse(BaseModel):
+    name: str
+    arguments: dict[str, Any]
+    success: bool
+    latency: float
+
+
+class AgentAPIResponse(BaseModel):
+    answer: str
+    iterations: int
+    tool_calls: list[ToolExecutionResponse]
+    total_latency: float
+    completed: bool

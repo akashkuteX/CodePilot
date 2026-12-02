@@ -37,6 +37,17 @@ from backend.app.api.dependencies import (
     get_completion_service
 )
 
+from backend.app.agent.engine import AgentEngine
+from backend.app.agent.service import AgentLLMService
+from backend.app.agent.tools import RepositoryTools
+
+from backend.app.api.schemas import (
+    AgentRequest,
+    AgentAPIResponse
+)
+
+from backend.app.api.dependencies import get_agent_engine
+
 
 # Application lifecycle
 @asynccontextmanager
@@ -76,6 +87,25 @@ async def lifespan(app: FastAPI):
     app.state.repo_path = str(
         Path(__file__).resolve().parents[2]
     )
+        # Initialize repository tools
+    repository_tools = RepositoryTools(
+        app.state.repo_path,
+        search_engine
+    )
+
+    # Build the tool registry
+    tool_registry = repository_tools.build_registry()
+
+    # Initialize the agent model service
+    agent_llm_service = AgentLLMService()
+
+    # Initialize the agent engine
+    agent_engine = AgentEngine(
+        tool_registry,
+        agent_llm_service
+    )
+
+    app.state.agent_engine = agent_engine
 
     print("CodePilot services initialized.")
 
@@ -91,6 +121,10 @@ async def lifespan(app: FastAPI):
         del app.state.indexer
         del app.state.rag_engine
         del app.state.repo_path
+
+        agent_llm_service.close()
+
+        del app.state.agent_engine
 
         print("CodePilot services stopped.")
 
@@ -285,4 +319,34 @@ def complete_code(
         raise HTTPException(
             status_code=500,
             detail="Code completion failed."
+        ) from exc
+
+@app.post("/agent", response_model=AgentAPIResponse)
+def run_agent(
+    body: AgentRequest,
+    engine: AgentEngine = Depends(get_agent_engine)
+):
+    try:
+        result = engine.run(body.query)
+
+        return AgentAPIResponse(
+            **asdict(result)
+        )
+
+    except OperationalError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable."
+        ) from exc
+
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Agent service unavailable."
+        ) from exc
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Agent execution failed."
         ) from exc

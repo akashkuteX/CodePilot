@@ -4,6 +4,7 @@ from ..retrieval.persistent_search import PersistentSearchEngine
 from ..indexing.incremental_indexer import IncrementalIndexer
 from ..rag.engine import RAGEngine
 from backend.app.completion.service import CompletionService
+from backend.app.agent.engine import AgentEngine
 
 
 # Retrieve the initialized search engine
@@ -30,3 +31,7 @@ def get_completion_service(
 ) -> CompletionService:
 
     return request.app.state.completion_service
+
+# Retrieve the shared agent engine
+def get_agent_engine(request: Request) -> AgentEngine:
+    return request.app.state.agent_engine
