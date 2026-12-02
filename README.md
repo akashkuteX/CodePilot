@@ -1,6 +1,6 @@
 # CodePilot — AI-Native Coding Assistant
 
-CodePilot is a local-first, repository-aware AI coding assistant that combines semantic code search, Retrieval-Augmented Generation (RAG), incremental indexing, local LLM inference, and fill-in-the-middle (FIM) completion to provide context-aware assistance directly from a developer's codebase through a CLI, REST API, and VS Code extension.
+CodePilot is a local-first, repository-aware AI coding assistant that combines semantic code search, Retrieval-Augmented Generation (RAG), incremental indexing, local LLM inference, fill-in-the-middle (FIM) completion, and read-only agentic tool calling to provide context-aware assistance directly from a developer's codebase through a CLI, REST API, and VS Code extension.
 
 Built using open-source tools and local infrastructure, without paid LLM APIs.
 
@@ -26,6 +26,8 @@ Built using open-source tools and local infrastructure, without paid LLM APIs.
 - Inline Python code completion with ghost text and Tab acceptance.
 - Debounced requests, client-side cancellation, stale document checks, and completion concurrency protection.
 - Persistent HTTPX connections for low-latency local completion.
+
+- Native Ollama tool calling with Qwen3 1.7B, validated tool registry, bounded agent loop and execution traces.
 
 ## Architecture
 
@@ -74,6 +76,21 @@ flowchart LR
 
 The extension sends up to 3,000 prefix characters and 1,000 suffix characters. The backend constructs a raw FIM prompt using prefix, suffix and middle tokens. The completion model uses a 2,048-token context window, a 32-token generation budget, temperature 0.1 and a 10-minute keep-alive. A shared HTTPX client reuses connections and disables environment proxy configuration for local Ollama. FastAPI closes the client on shutdown. A nonblocking lock rejects overlapping completion requests with HTTP 429; cancelled or stale suggestions are discarded by the extension.
 
+### Agent execution flow
+
+```mermaid
+flowchart TD
+    U[POST /agent] --> A[Agent engine]
+    A --> M[Qwen3 1.7B via Ollama]
+    M --> D{Tool calls?}
+    D -->|Yes| R[Validate registered tool arguments]
+    R --> T[Execute read-only repository tool]
+    T --> H[Append bounded tool result]
+    H --> A
+    D -->|No| F[Return answer and execution trace]
+    A -->|Limit reached| I[Return incomplete status]
+```
+
 ## Technology Stack
 
 | Component | Technology |
@@ -85,6 +102,7 @@ The extension sends up to 3,000 prefix characters and 1,000 suffix characters. T
 | Change detection | Merkle trees, SHA-256 |
 | RAG inference | Ollama, Qwen2.5-Coder 3B |
 | Inline completion | Ollama, Qwen2.5-Coder 0.5B Base, FIM |
+| Agent inference | Ollama, Qwen3 1.7B |
 | REST API | FastAPI, Uvicorn, Pydantic |
 | API documentation | OpenAPI, Swagger UI |
 | Backend HTTP client | HTTPX |
@@ -108,6 +126,7 @@ CodePilot/
 │   │   ├── llm/          # Local model inference
 │   │   ├── rag/          # Context, prompts, orchestration and citations
 │   │   ├── completion/   # FIM prompts, models and inference service
+│   │   ├── agent/        # Registry, tools, prompts, service and engine
 │   │   └── main.py       # FastAPI endpoints and lifespan
 │   ├── tests/
 │   └── requirements.txt
@@ -126,6 +145,7 @@ CodePilot/
 │   │   └── styles.css
 │   ├── package.json
 │   └── tsconfig.json
+├── agent_demo.py
 ├── cli.py
 ├── docker-compose.yml
 ├── .env.example
@@ -166,6 +186,7 @@ docker compose up -d
 Get-Content backend/app/storage/schema.sql -Raw | docker exec -i codepilot-postgres psql -v ON_ERROR_STOP=1 -U codepilot -d codepilot
 ollama pull qwen2.5-coder:3b
 ollama pull qwen2.5-coder:0.5b-base
+ollama pull qwen3:1.7b
 ```
 
 Ensure Ollama is running. The embedding model downloads automatically on first initialization.
@@ -212,6 +233,7 @@ Open [Swagger UI](http://127.0.0.1:8000/docs) to execute requests interactively.
 | POST | `/search` | Retrieve relevant code chunks and similarity scores |
 | POST | `/chat` | Generate an answer with sources, citations, and latency metrics |
 | POST | `/complete` | Generate inline code from prefix and suffix |
+| POST | `/agent` | Execute bounded read-only agent investigation |
 
 Run `/index` before searching or chatting. Example PowerShell request:
 
@@ -232,6 +254,25 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8000/complete" -Method Post -ContentTyp
 ```
 
 The response contains `completion`, `total_latency` (seconds), `generation_latency` (seconds), and `generated_tokens`. Prefix is required (maximum 3,000 characters); suffix defaults to an empty string (maximum 1,000 characters). Whitespace is preserved. Invalid input returns 422, busy inference returns 429, unavailable inference returns 503, and unexpected failures return 500. Completion does not require repository indexing.
+
+### Read-only agent API
+
+Set `OLLAMA_AGENT_MODEL=qwen3:1.7b` in `.env` if overriding the default. Index the repository before using semantic search tools.
+
+```powershell
+python agent_demo.py
+$body = @{ query = "Read backend/app/completion/prompts.py and explain the FIM prompt." } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/agent" -Method Post -ContentType "application/json" -Body $body | ConvertTo-Json -Depth 20
+```
+
+| Tool | Arguments | Purpose |
+|---|---|---|
+| `search_code` | query, top_k (1–5) | Semantic retrieval |
+| `read_file` | file_path | Read allowed Python source |
+| `list_files` | none | Discover Python files |
+| `find_references` | symbol | Textual symbol matching |
+
+The agent validates arguments using strict Pydantic schemas, checks repository path containment for file reads, and appends tool results to the conversation. Limits: five model iterations, eight tool calls, approximately 2,500 characters per tool result and 7,000 serialized history characters (not exact token limits). The response includes `answer`, `iterations`, `tool_calls`, `total_latency` in seconds and `completed`. Each trace records tool name, arguments, success and latency. `completed` indicates a nonempty final model response, not verified task success. A configured execution limit can return HTTP 200 with `completed=false`. Invalid queries return 422; model service failures can return 503. The agent is currently available via REST and demo script, not the extension UI.
 
 ## VS Code Extension Usage
 
@@ -334,6 +375,16 @@ These are individual development measurements, not production guarantees. Indexi
 
 Baseline: five sequential requests, each generating 32 tokens. After optimization: three logged warm requests (177.56, 222.90 and 269.07 ms). The change combined persistent HTTPX client reuse and `trust_env=False`; their individual contributions were not isolated. The model was observed running fully on GPU. Estimated editor latency excludes additional transport and rendering overhead; it is not a measured end-to-end percentile or production SLA. Formal evaluation remains pending.
 
+### Day 8: Agent experiments
+
+| Metric | Initial demo | Revised descriptions and prompt |
+|---|---:|---:|
+| Total latency | 57.13 s | 9.70 s |
+| Iterations | 3 | 2 |
+| Successful tool calls | 1/2 | 1/1 |
+
+The revised run selected `read_file` correctly. Observed latency was 83% lower, but these are individual runs; model warm-up and caching may contribute. A subsequent live API request took 15.47 s and successfully read the requested file, yet gave an incorrect FIM example. Tool success does not guarantee answer faithfulness. Qwen3 1.7B reported 1.7 GB and 100% GPU placement in Ollama; simultaneous model residency was not verified.
+
 ## Testing
 
 ```powershell
@@ -346,7 +397,15 @@ Run the API tests separately:
 python -m pytest backend/tests/test_api.py -v
 ```
 
-**Latest verified result: 83 passing backend tests.**
+**Latest reported result: 113 passing backend tests.**
+
+Day 8 adds 30 tests: registry (7), repository tools (10), agent engine (8), and agent API (5).
+
+```powershell
+python -m pytest backend/tests/test_tool_registry.py backend/tests/test_repository_tools.py backend/tests/test_agent_engine.py backend/tests/test_agent_api.py -v
+```
+
+The live agent API was exercised successfully, but its answer accuracy was imperfect. Manual RAG and completion regression checks after Day 8 integration remain unconfirmed.
 
 Day 7 adds four FIM prompt tests, six completion service tests and six completion API tests. Coverage includes whitespace preservation, context limits, concurrency rejection, timeout handling, lock release and HTTP status mapping. The actual suite contains 83 tests; the earlier planned total of 91 was not verified.
 
@@ -374,7 +433,7 @@ The development session verified backend connectivity, semantic search, chat gen
 
 Day 7 manual integration checks passed: ghost text appears, Tab accepts suggestions, rapid typing does not insert outdated suggestions, suggestions appear across different functions, and RAG chat still works.
 
-The extension checks are manual, not part of the 83 passing backend tests. Automated extension tests and a complete negative-path security test suite are pending.
+The extension checks are manual, not part of the 113 passing backend tests. Automated extension tests and a complete negative-path security test suite are pending.
 
 ## Current Limitations
 
@@ -389,11 +448,16 @@ The extension checks are manual, not part of the 83 passing backend tests. Autom
 - Extension navigation requires a single local workspace matching the backend's configured repository; arbitrary workspace indexing is not implemented.
 - Chat citations can be missing or invalid, and retrieved chunks passing a similarity threshold are not necessarily relevant.
 - Observed extension chat backend latency of 45–56 seconds requires investigation.
-- No persistent extension chat history, Marketplace release, agentic tool execution, or automated code editing yet.
+- No persistent extension chat history, Marketplace release, agent UI integration, or automated code editing yet.
 
 - Inline completion is Python-only; the 32-token budget can truncate suggestions, and generated code is not syntax-validated.
 - Client cancellation does not propagate reliably to synchronous backend inference; overlapping requests can still return 429. No completion retry or response cache is implemented.
 - Warm latency results use small samples; cold starts, larger prompts and competing model workloads may increase latency.
+
+- Agent tool selection and answer faithfulness are imperfect; reference search is textual, not semantic dependency analysis.
+- Repository scanning can be slow; path checks are not a full sandbox and source files may contain secrets. Semantic retrieval can return stale indexed content.
+- Agent context limits are character-based, duplicate calls are not prevented, malformed tool responses are not comprehensively handled, and no global deadline or agent concurrency guard exists.
+- No automatic file writes or terminal execution are exposed to the agent.
 
 ## Roadmap
 
@@ -404,7 +468,7 @@ The extension checks are manual, not part of the 83 passing backend tests. Autom
 - [x] Day 5 — FastAPI backend
 - [x] Day 6 — VS Code extension
 - [x] Day 7 — Fill-in-the-middle code completion
-- [ ] Day 8 — Agent architecture and tool calling
+- [x] Day 8 — Agent architecture and tool calling
 - [ ] Day 9 — Multi-file editing and approval workflows
 - [ ] Day 10 — Redis and caching
 - [ ] Day 11 — Asynchronous workers
