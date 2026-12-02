@@ -21,3 +21,18 @@ class Tool:
                 "parameters": self.parameters.model_json_schema()
             }
         }
+@dataclass
+class ToolExecution:
+    name: str
+    arguments: dict
+    success: bool
+    latency: float
+
+
+@dataclass
+class AgentResponse:
+    answer: str
+    iterations: int
+    tool_calls: list[ToolExecution]
+    total_latency: float
+    completed: bool

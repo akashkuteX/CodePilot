@@ -179,21 +179,21 @@ class RepositoryTools:
 
         registry.register(Tool(
             name="read_file",
-            description="Read a Python source file using its relative path.",
+            description="Read the contents of a specific Python file. Use this tool when the user provides an exact file path.",
             parameters=ReadFileArguments,
             handler=self.read_file
         ))
 
         registry.register(Tool(
             name="list_files",
-            description="List available Python source files.",
+            description="List all available Python source files. Takes no arguments.",
             parameters=ListFilesArguments,
             handler=self.list_files
         ))
 
         registry.register(Tool(
             name="find_references",
-            description="Find textual occurrences of a code symbol.",
+            description="Find textual occurrences of a symbol across repository files. Use this to locate definitions, imports and usages.",
             parameters=FindReferencesArguments,
             handler=self.find_references
         ))
