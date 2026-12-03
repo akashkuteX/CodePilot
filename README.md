@@ -170,10 +170,6 @@ CodePilot/
 │   │   └── styles.css
 │   ├── package.json
 │   └── tsconfig.json
-├── proposal_demo.py
-├── approval_demo.py
-├── executor_demo.py
-├── agent_demo.py
 ├── cli.py
 ├── docker-compose.yml
 ├── .env.example
