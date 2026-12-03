@@ -1,6 +1,6 @@
 # CodePilot — AI-Native Coding Assistant
 
-CodePilot is a local-first, repository-aware AI coding assistant that combines semantic code search, Retrieval-Augmented Generation (RAG), incremental indexing, local LLM inference, fill-in-the-middle (FIM) completion, and read-only agentic tool calling to provide context-aware assistance directly from a developer's codebase through a CLI, REST API, and VS Code extension.
+CodePilot is a local-first, repository-aware AI coding assistant that combines semantic code search, Retrieval-Augmented Generation (RAG), incremental indexing, local LLM inference, fill-in-the-middle (FIM) completion, read-only agentic tool calling, and a standalone human-approved code editing pipeline to provide context-aware assistance directly from a developer's codebase through a CLI, REST API, and VS Code extension.
 
 Built using open-source tools and local infrastructure, without paid LLM APIs.
 
@@ -28,6 +28,8 @@ Built using open-source tools and local infrastructure, without paid LLM APIs.
 - Persistent HTTPX connections for low-latency local completion.
 
 - Native Ollama tool calling with Qwen3 1.7B, validated tool registry, bounded agent loop and execution traces.
+
+- Immutable multi-file code proposals, deterministic unified diffs, explicit approval, stale-content detection, atomic individual file replacement and best-effort rollback.
 
 ## Architecture
 
@@ -91,6 +93,27 @@ flowchart TD
     A -->|Limit reached| I[Return incomplete status]
 ```
 
+### Human-in-the-loop editing flow
+
+```mermaid
+flowchart TD
+    A[Requested file replacements] --> B[ProposalService: validate paths, syntax and hashes]
+    B --> C[DiffService: generate unified diffs]
+    C --> D[ProposalStore: pending]
+    D --> E{Human approval}
+    E -->|Reject| F[Rejected]
+    E -->|Approve| G[Approved]
+    G --> H[Executor: applying]
+    H --> I[Validate hashes and back up bytes]
+    I --> J[Atomic individual file replacement]
+    J -->|Success| K[Applied]
+    I -->|Failure| L[Failed]
+    J -->|Failure| M[Best-effort rollback]
+    M --> L
+```
+
+The editing pipeline is separate from the read-only agent. The backend generates proposal IDs, hashes and diffs; the model does not authorize writes. Frozen dataclasses and tuples protect proposal snapshots against ordinary mutation. A thread-safe store controls lifecycle transitions, and a separate executor lock serializes writes through one executor instance.
+
 ## Technology Stack
 
 | Component | Technology |
@@ -109,6 +132,7 @@ flowchart TD
 | VS Code extension | TypeScript, VS Code Extension API |
 | Webview | HTML, CSS, JavaScript |
 | Extension HTTP client | Node.js fetch, AbortController |
+| Safe editing | Python dataclasses, difflib, hashlib, threading, tempfile, os.replace |
 | Infrastructure | Docker Compose |
 | Testing | Pytest, unittest.mock, FastAPI TestClient, manual extension checks |
 
@@ -127,6 +151,7 @@ CodePilot/
 │   │   ├── rag/          # Context, prompts, orchestration and citations
 │   │   ├── completion/   # FIM prompts, models and inference service
 │   │   ├── agent/        # Registry, tools, prompts, service and engine
+│   │   ├── editing/      # Proposals, diffs, approval store and executor
 │   │   └── main.py       # FastAPI endpoints and lifespan
 │   ├── tests/
 │   └── requirements.txt
@@ -145,6 +170,9 @@ CodePilot/
 │   │   └── styles.css
 │   ├── package.json
 │   └── tsconfig.json
+├── proposal_demo.py
+├── approval_demo.py
+├── executor_demo.py
 ├── agent_demo.py
 ├── cli.py
 ├── docker-compose.yml
@@ -274,6 +302,39 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8000/agent" -Method Post -ContentType "
 
 The agent validates arguments using strict Pydantic schemas, checks repository path containment for file reads, and appends tool results to the conversation. Limits: five model iterations, eight tool calls, approximately 2,500 characters per tool result and 7,000 serialized history characters (not exact token limits). The response includes `answer`, `iterations`, `tool_calls`, `total_latency` in seconds and `completed`. Each trace records tool name, arguments, success and latency. `completed` indicates a nonempty final model response, not verified task success. A configured execution limit can return HTTP 200 with `completed=false`. Invalid queries return 422; model service failures can return 503. The agent is currently available via REST and demo script, not the extension UI.
 
+## Human-in-the-Loop Code Editing
+
+The standalone editing module supports proposals for up to three existing Python files, with a maximum of 6,000 characters per replacement. New files, deletion and shell execution are not supported. The executor is intended for UTF-8 source files.
+
+| Component | Responsibility |
+|---|---|
+| `models.py` | Immutable proposal snapshots and validated requested changes |
+| `proposal_service.py` | Path validation, original-byte hashing and AST parsing |
+| `diff_service.py` | Deterministic unified diffs for human review |
+| `proposal_store.py` | In-memory storage and locked lifecycle transitions |
+| `executor.py` | Approval enforcement, stale checks, file replacement and rollback |
+
+```text
+PENDING --> APPROVED --> APPLYING --> APPLIED
+   |                        |
+   v                        v
+REJECTED                  FAILED
+```
+
+Run the standalone demonstrations from the repository root:
+
+```powershell
+python proposal_demo.py
+python approval_demo.py
+python executor_demo.py
+```
+
+The demos use temporary directories. The approval demo simulates execution; the executor demo displays diffs and asks for explicit approval before writing. Run the executor demo with both `yes` and `no` to verify the two paths.
+
+Before writing, the executor validates all original file hashes and retains original bytes for rollback. It rechecks each target before replacement, writes a temporary file in the same directory, flushes and synchronizes its contents, and uses `os.replace()`. Successfully applied proposals return their existing result on repeated apply requests. On a handled failure, previously modified files are restored in reverse order where possible; rollback failures are reported.
+
+This is not a multi-file transaction or a durable recovery system. Proposals and backups are in memory, locks are process-local, and external edits can race with validation and replacement. AST parsing does not establish semantic correctness or security. Encoding declarations and newline preservation in proposed replacements need further validation. LLM-generated replacements, editing API endpoints, VS Code approval controls and automatic re-indexing are not connected yet.
+
 ## VS Code Extension Usage
 
 The extension currently runs in an Extension Development Host; it is not published to the Marketplace.
@@ -397,7 +458,15 @@ Run the API tests separately:
 python -m pytest backend/tests/test_api.py -v
 ```
 
-**Latest reported result: 113 passing backend tests.**
+**Latest confirmed result: 113 passing backend tests.**
+
+Day 9 adds a planned 31 tests: proposal service (8), diff service (6), proposal store (10), and executor (7). The expected cumulative count is 144; the Day 9 regression result is awaiting confirmation.
+
+```powershell
+python -m pytest backend/tests/test_proposal_service.py backend/tests/test_diff_service.py backend/tests/test_proposal_store.py backend/tests/test_proposal_executor.py -v
+```
+
+Coverage includes proposal validation, diff generation, concurrent execution claims, approval enforcement, stale hashes, duplicate apply requests, partial failures and rollback failure reporting.
 
 Day 8 adds 30 tests: registry (7), repository tools (10), agent engine (8), and agent API (5).
 
@@ -448,7 +517,7 @@ The extension checks are manual, not part of the 113 passing backend tests. Auto
 - Extension navigation requires a single local workspace matching the backend's configured repository; arbitrary workspace indexing is not implemented.
 - Chat citations can be missing or invalid, and retrieved chunks passing a similarity threshold are not necessarily relevant.
 - Observed extension chat backend latency of 45–56 seconds requires investigation.
-- No persistent extension chat history, Marketplace release, agent UI integration, or automated code editing yet.
+- No persistent extension chat history, Marketplace release, agent UI integration, or agent-driven code editing yet.
 
 - Inline completion is Python-only; the 32-token budget can truncate suggestions, and generated code is not syntax-validated.
 - Client cancellation does not propagate reliably to synchronous backend inference; overlapping requests can still return 429. No completion retry or response cache is implemented.
@@ -458,6 +527,9 @@ The extension checks are manual, not part of the 113 passing backend tests. Auto
 - Repository scanning can be slow; path checks are not a full sandbox and source files may contain secrets. Semantic retrieval can return stale indexed content.
 - Agent context limits are character-based, duplicate calls are not prevented, malformed tool responses are not comprehensively handled, and no global deadline or agent concurrency guard exists.
 - No automatic file writes or terminal execution are exposed to the agent.
+- The standalone editing module uses in-memory proposals and backups; process restarts lose both. Multi-file atomicity, durable crash recovery, distributed locking and comprehensive filesystem race protection are not implemented.
+- The editing module accepts manually supplied replacements; model-generated edits, API and extension approval integration, and automatic re-indexing remain pending.
+- Day 9 regression results and manual editing demonstrations remain unconfirmed.
 
 ## Roadmap
 
@@ -469,7 +541,7 @@ The extension checks are manual, not part of the 113 passing backend tests. Auto
 - [x] Day 6 — VS Code extension
 - [x] Day 7 — Fill-in-the-middle code completion
 - [x] Day 8 — Agent architecture and tool calling
-- [ ] Day 9 — Multi-file editing and approval workflows
+- [ ] Day 9 — Multi-file editing and approval workflows (implementation documented; regression verification pending)
 - [ ] Day 10 — Redis and caching
 - [ ] Day 11 — Asynchronous workers
 - [ ] Day 12 — Security and reliability
