@@ -43,6 +43,8 @@ with TemporaryDirectory() as directory:
         print("Original hash:", change.original_hash)
         print("\nOriginal code:\n", change.original_content)
         print("\nProposed code:\n", change.proposed_content)
+        print("\nGenerated diff:\n")
+        print(change.diff)
 
     print(
         "\nOriginal file unchanged:",

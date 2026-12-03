@@ -5,6 +5,7 @@ import tokenize
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
+from backend.app.editing.diff_service import DiffService
 
 from backend.app.editing.models import (
     RequestedFileChange,
@@ -51,6 +52,9 @@ class ProposalService:
     @staticmethod
     def _calculate_hash(content: bytes) -> str:
         return hashlib.sha256(content).hexdigest()
+
+    # Generate a deterministic diff
+    
 
     # Validate Python syntax without executing code
     @staticmethod
@@ -131,6 +135,12 @@ class ProposalService:
                 original_bytes
             )
 
+            diff = DiffService.generate(
+                    file_path=target.relative_to(self.root).as_posix(),
+                    original_content=original_content,
+                    proposed_content=proposed_content
+                )
+
             file_changes.append(
                 FileChange(
                     file_path=target.relative_to(
@@ -139,7 +149,7 @@ class ProposalService:
                     original_content=original_content,
                     proposed_content=proposed_content,
                     original_hash=original_hash,
-                    diff=""
+                    diff=diff
                 )
             )
 
