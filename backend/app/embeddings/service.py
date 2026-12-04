@@ -1,33 +1,90 @@
+import math
+
 from sentence_transformers import SentenceTransformer
+
+from backend.app.caching.keys import generate_cache_key
+from backend.app.caching.service import CacheService
 
 
 class EmbeddingService:
 
-    def __init__(self, model_name="all-MiniLM-L6-v2"):
-        # Load the embedding model
-        self.model = SentenceTransformer(model_name)
+    CACHE_TTL = 86400
 
-        self.dimensions = self.model.get_embedding_dimension()
+    def __init__(
+        self,
+        model_name: str = "all-MiniLM-L6-v2",
+        cache: CacheService | None = None
+    ):
+
+        self.model_name = model_name
+        self.model = SentenceTransformer(model_name)
+        self.dimensions = (
+            self.model.get_sentence_embedding_dimension()
+        )
+
+        self.cache = cache
+
+    def _cache_key(self, text: str) -> str:
+
+        # Include embedding configuration in the key
+        return generate_cache_key(
+            "embedding",
+            model=self.model_name,
+            dimensions=self.dimensions,
+            normalized=True,
+            text=text
+        )
+
+    def _valid_embedding(self, value) -> bool:
+
+        # Validate cached vector structure
+        return (
+            isinstance(value, list)
+            and len(value) == self.dimensions
+            and all(
+                type(item) in (int, float)
+                and math.isfinite(item)
+                for item in value
+            )
+        )
 
     def embed(self, text: str) -> list[float]:
-        # Generate a single normalized embedding
+
+        key = self._cache_key(text)
+
+        # Check cache before model inference
+        if self.cache is not None:
+
+            cached = self.cache.get(key)
+
+            if self._valid_embedding(cached):
+                return cached
+
+        # Generate embedding on cache miss
         embedding = self.model.encode(
             text,
             normalize_embeddings=True
-        )
+        ).tolist()
 
-        return embedding.tolist()
+        # Store generated embedding
+        if self.cache is not None:
 
-    def embed_batch(self, texts: list[str]) -> list[list[float]]:
-        # Handle empty input
-        if not texts:
-            return []
+            self.cache.set(
+                key,
+                embedding,
+                ttl=self.CACHE_TTL
+            )
 
-        # Generate embeddings in batches
-        embeddings = self.model.encode(
+        return embedding
+
+    def embed_batch(
+        self,
+        texts: list[str]
+    ) -> list[list[float]]:
+
+        # Preserve existing batch indexing behavior
+        return self.model.encode(
             texts,
             batch_size=32,
             normalize_embeddings=True
-        )
-
-        return embeddings.tolist()
+        ).tolist()
