@@ -1,6 +1,6 @@
 # CodePilot — AI-Native Coding Assistant
 
-CodePilot is a local-first, repository-aware AI coding assistant that combines semantic code search, Retrieval-Augmented Generation (RAG), incremental indexing, local LLM inference, fill-in-the-middle (FIM) completion, read-only agentic tool calling, and a standalone human-approved code editing pipeline to provide context-aware assistance directly from a developer's codebase through a CLI, REST API, and VS Code extension.
+CodePilot is a local-first, repository-aware AI coding assistant that combines semantic code search, Retrieval-Augmented Generation (RAG), incremental indexing, local LLM inference, fill-in-the-middle (FIM) completion, read-only agentic tool calling, a standalone human-approved code editing pipeline, and multi-level Redis caching to provide context-aware assistance directly from a developer's codebase through a CLI, REST API, and VS Code extension.
 
 Built using open-source tools and local infrastructure, without paid LLM APIs.
 
@@ -30,6 +30,8 @@ Built using open-source tools and local infrastructure, without paid LLM APIs.
 - Native Ollama tool calling with Qwen3 1.7B, validated tool registry, bounded agent loop and execution traces.
 
 - Immutable multi-file code proposals, deterministic unified diffs, explicit approval, stale-content detection, atomic individual file replacement and best-effort rollback.
+
+- Redis-backed query embedding, search result and RAG response caching with Merkle-root versioning and graceful fallback.
 
 ## Architecture
 
@@ -114,6 +116,36 @@ flowchart TD
 
 The editing pipeline is separate from the read-only agent. The backend generates proposal IDs, hashes and diffs; the model does not authorize writes. Frozen dataclasses and tuples protect proposal snapshots against ordinary mutation. A thread-safe store controls lifecycle transitions, and a separate executor lock serializes writes through one executor instance.
 
+### Multi-level caching flow
+
+```mermaid
+flowchart TD
+    Q[API chat request] --> V[Read repository Merkle root]
+    V --> R{RAG cache hit?}
+    R -->|Yes| A[Return cached response]
+    R -->|No| S{Search cache hit?}
+    S -->|No| E{Embedding cache hit?}
+    E -->|No| M[Generate query embedding]
+    E -->|Yes| P[Vector search]
+    M --> P
+    P --> C[Build context]
+    S -->|Yes| C
+    C --> L[Local LLM generation]
+    L --> T[Validate citations]
+    T --> W[Cache eligible response if version unchanged]
+    W --> A
+```
+
+| Cache layer | Data | TTL |
+|---|---|---|
+| Embedding | Query embeddings | 24 hours |
+| Search | Semantic retrieval results | 10 minutes |
+| RAG | Eligible generated responses | 5 minutes |
+
+Cache keys use deterministic SHA-256 hashes of relevant inputs and configuration. Search and RAG keys include the repository path and indexed Merkle root. Reindexing changes the namespace of reachable entries when content changes; old entries expire or are evicted. Query embeddings are independent of repository versions. RAG responses are cached only when context is nonempty, valid citations exist, no invalid citations exist, and the repository version remains unchanged. Citation validity does not establish factual accuracy.
+
+Redis is optional for API requests: connection failures fall back to computation. Redis 7.4 uses a 128 MB memory limit, `allkeys-lru` eviction, one-second connection and operation timeouts, and no persistence. Statistics are thread-safe but process-local. The CLI is not wired to the shared API cache.
+
 ## Technology Stack
 
 | Component | Technology |
@@ -133,6 +165,7 @@ The editing pipeline is separate from the read-only agent. The backend generates
 | Webview | HTML, CSS, JavaScript |
 | Extension HTTP client | Node.js fetch, AbortController |
 | Safe editing | Python dataclasses, difflib, hashlib, threading, tempfile, os.replace |
+| Cache | Redis 7.4, redis-py |
 | Infrastructure | Docker Compose |
 | Testing | Pytest, unittest.mock, FastAPI TestClient, manual extension checks |
 
@@ -151,6 +184,7 @@ CodePilot/
 │   │   ├── rag/          # Context, prompts, orchestration and citations
 │   │   ├── completion/   # FIM prompts, models and inference service
 │   │   ├── agent/        # Registry, tools, prompts, service and engine
+│   │   ├── caching/      # Cache service, keys, serializers and version provider
 │   │   ├── editing/      # Proposals, diffs, approval store and executor
 │   │   └── main.py       # FastAPI endpoints and lifespan
 │   ├── tests/
@@ -201,9 +235,20 @@ Copy-Item .env.example .env
 
 Set `POSTGRES_PASSWORD` to a local password in `.env`. Default database settings use `127.0.0.1:5433`, database and user `codepilot`. The default Ollama endpoint is `http://localhost:11434`.
 
+Configure the optional API cache in `.env`:
+
+```dotenv
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+REDIS_DB=0
+CACHE_ENABLED=true
+```
+
+Set `CACHE_ENABLED=false` to bypass caching. Redis is bound to localhost in the documented Docker configuration.
+
 Never commit `.env` or credentials.
 
-### 3. Start the database and model
+### 3. Start PostgreSQL, Redis and local models
 
 ```powershell
 docker compose up -d
@@ -284,7 +329,7 @@ The response contains `completion`, `total_latency` (seconds), `generation_laten
 Set `OLLAMA_AGENT_MODEL=qwen3:1.7b` in `.env` if overriding the default. Index the repository before using semantic search tools.
 
 ```powershell
-python agent_demo.py
+python agent_demo.py  # Optional, if retained locally
 $body = @{ query = "Read backend/app/completion/prompts.py and explain the FIM prompt." } | ConvertTo-Json
 Invoke-RestMethod -Uri "http://127.0.0.1:8000/agent" -Method Post -ContentType "application/json" -Body $body | ConvertTo-Json -Depth 20
 ```
@@ -320,9 +365,9 @@ REJECTED                  FAILED
 Run the standalone demonstrations from the repository root:
 
 ```powershell
-python proposal_demo.py
-python approval_demo.py
-python executor_demo.py
+python proposal_demo.py  # Optional, if retained locally
+python approval_demo.py  # Optional, if retained locally
+python executor_demo.py  # Optional, if retained locally
 ```
 
 The demos use temporary directories. The approval demo simulates execution; the executor demo displays diffs and asks for explicit approval before writing. Run the executor demo with both `yes` and `no` to verify the two paths.
@@ -442,6 +487,17 @@ Baseline: five sequential requests, each generating 32 tokens. After optimizatio
 
 The revised run selected `read_file` correctly. Observed latency was 83% lower, but these are individual runs; model warm-up and caching may contribute. A subsequent live API request took 15.47 s and successfully read the requested file, yet gave an incorrect FIM example. Tool success does not guarantee answer faithfulness. Qwen3 1.7B reported 1.7 GB and 100% GPU placement in Ollama; simultaneous model residency was not verified.
 
+### Day 10: Redis caching benchmarks
+
+| Benchmark | Uncached | Cached | Latency reduction |
+|---|---:|---:|---:|
+| Initial paired RAG query | 13.16 s | 214.71 ms | 98.37% |
+| Post-indexing mean (two misses, two hits) | 6.35 s | 73.66 ms | 98.84% |
+
+Fastest observed cache hit: **66.04 ms**. The post-indexing run observed two fresh generations followed by two cache hits. The reason for the second miss was not independently verified. These are small local samples of backend pipeline latency, not end-to-end HTTP latency or production load tests.
+
+Manual checks confirmed a changed Merkle root after indexing, subsequent fresh generation and repeated-query cache hits, successful requests during a Redis outage, and cleanup of one temporary file and chunk without regenerating embeddings for 88 unchanged files. The old cache entry's TTL was not independently checked, so the live run alone does not isolate version invalidation from expiration.
+
 ## Testing
 
 ```powershell
@@ -454,9 +510,17 @@ Run the API tests separately:
 python -m pytest backend/tests/test_api.py -v
 ```
 
-**Latest confirmed result: 113 passing backend tests.**
+**Latest confirmed result: 158 passing backend tests in 30.93 seconds, with one embedding API deprecation warning.**
 
-Day 9 adds a planned 31 tests: proposal service (8), diff service (6), proposal store (10), and executor (7). The expected cumulative count is 144; the Day 9 regression result is awaiting confirmation.
+Day 10 adds 14 cache service and key tests.
+
+```powershell
+python -m pytest backend/tests/test_cache_service.py -v
+```
+
+These cover deterministic keys, namespace and version separation, model identity, TTL validation, cache operations, disabled caching, statistics and Redis failures. Full automated search/RAG cache integration coverage is pending.
+
+Day 9 adds 31 tests: proposal service (8), diff service (6), proposal store (10), and executor (7). The cumulative Day 10 regression suite passed.
 
 ```powershell
 python -m pytest backend/tests/test_proposal_service.py backend/tests/test_diff_service.py backend/tests/test_proposal_store.py backend/tests/test_proposal_executor.py -v
@@ -498,7 +562,7 @@ The development session verified backend connectivity, semantic search, chat gen
 
 Day 7 manual integration checks passed: ghost text appears, Tab accepts suggestions, rapid typing does not insert outdated suggestions, suggestions appear across different functions, and RAG chat still works.
 
-The extension checks are manual, not part of the 113 passing backend tests. Automated extension tests and a complete negative-path security test suite are pending.
+The extension checks are manual, not part of the 158 passing backend tests. Automated extension tests and a complete negative-path security test suite are pending.
 
 ## Current Limitations
 
@@ -525,7 +589,10 @@ The extension checks are manual, not part of the 113 passing backend tests. Auto
 - No automatic file writes or terminal execution are exposed to the agent.
 - The standalone editing module uses in-memory proposals and backups; process restarts lose both. Multi-file atomicity, durable crash recovery, distributed locking and comprehensive filesystem race protection are not implemented.
 - The editing module accepts manually supplied replacements; model-generated edits, API and extension approval integration, and automatic re-indexing remain pending.
-- Day 9 regression results and manual editing demonstrations remain unconfirmed.
+- Manual editing demonstrations remain unconfirmed.
+- No cache stampede protection or circuit breaker; cache metrics are process-local.
+- Exact-query caching, not semantic caching; source changes require reindexing.
+- Repository version checks provide best-effort consistency, not strict transactional reads. Model revisions under unchanged names are not automatically detected.
 
 ## Roadmap
 
@@ -537,8 +604,8 @@ The extension checks are manual, not part of the 113 passing backend tests. Auto
 - [x] Day 6 — VS Code extension
 - [x] Day 7 — Fill-in-the-middle code completion
 - [x] Day 8 — Agent architecture and tool calling
-- [ ] Day 9 — Multi-file editing and approval workflows (implementation documented; regression verification pending)
-- [ ] Day 10 — Redis and caching
+- [x] Day 9 — Multi-file editing and approval workflows
+- [x] Day 10 — Redis and caching
 - [ ] Day 11 — Asynchronous workers
 - [ ] Day 12 — Security and reliability
 - [ ] Day 13 — RAG evaluation and benchmarking
