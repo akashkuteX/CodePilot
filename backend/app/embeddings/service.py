@@ -19,7 +19,7 @@ class EmbeddingService:
         self.model_name = model_name
         self.model = SentenceTransformer(model_name)
         self.dimensions = (
-            self.model.get_sentence_embedding_dimension()
+            self.model.get_embedding_dimension()
         )
 
         self.cache = cache
