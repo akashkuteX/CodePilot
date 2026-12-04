@@ -47,6 +47,11 @@ from backend.app.api.schemas import (
 )
 
 from backend.app.api.dependencies import get_agent_engine
+from backend.app.caching.service import CacheService
+from backend.app.caching.version_provider import (
+    RepositoryVersionProvider
+)
+import traceback
 
 
 # Application lifecycle
@@ -55,13 +60,31 @@ async def lifespan(app: FastAPI):
 
     print("Initializing CodePilot services...")
 
-    embedding_service = EmbeddingService()
+    
+    cache_service = CacheService()
+
+    embedding_service = EmbeddingService(
+        cache=cache_service
+    )
+
     vector_repository = VectorRepository()
+
     snapshot_repository = SnapshotRepository()
 
+    repo_path = str(
+        Path(__file__).resolve().parents[2]
+    )
+
+    version_provider = RepositoryVersionProvider(
+        repo_path=repo_path,
+        snapshot_repository=snapshot_repository
+    )
+
     search_engine = PersistentSearchEngine(
-        embedding_service,
-        vector_repository
+        embedding_service=embedding_service,
+        repository=vector_repository,
+        cache=cache_service,
+        version_provider=version_provider
     )
 
     indexer = IncrementalIndexer(
@@ -71,10 +94,14 @@ async def lifespan(app: FastAPI):
     )
 
     rag_engine = RAGEngine(
-        search_engine,
-        ContextBuilder(),
-        LLMService()
+        search_engine=search_engine,
+        context_builder=ContextBuilder(),
+        llm_service=LLMService(),
+        cache=cache_service
     )
+
+    app.state.cache_service = cache_service
+    app.state.repo_path = repo_path
 
     completion_service = CompletionService()
 
@@ -115,7 +142,9 @@ async def lifespan(app: FastAPI):
     finally:
         # Release persistent HTTP connections
         completion_service.close()
+        cache_service.close()
 
+        del app.state.cache_service
         del app.state.completion_service
         del app.state.search_engine
         del app.state.indexer
@@ -270,12 +299,16 @@ def chat(
         ) from exc
 
     except RuntimeError as exc:
+        traceback.print_exc()
+
         raise HTTPException(
             status_code=503,
             detail="AI service unavailable."
         ) from exc
 
     except Exception as exc:
+        traceback.print_exc()
+
         raise HTTPException(
             status_code=500,
             detail="Chat request failed."

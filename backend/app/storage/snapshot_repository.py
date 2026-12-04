@@ -58,3 +58,21 @@ class SnapshotRepository:
                     Jsonb(snapshot.file_hashes)
                 )
             )
+    def get_root_hash(self, repo_path: str) -> str | None:
+
+        # Retrieve only the indexed repository version
+        with get_connection() as conn:
+            with conn.cursor() as cursor:
+
+                cursor.execute(
+                    """
+                    SELECT root_hash
+                    FROM repository_snapshots
+                    WHERE repo_path = %s
+                    """,
+                    (repo_path,)
+                )
+
+                row = cursor.fetchone()
+
+        return row[0] if row else None
