@@ -27,6 +27,26 @@ services:
       - --appendonly
       - "no"
     restart: unless-stopped
+  redis-queue:
+    image: redis:7.4-alpine
+    container_name: codepilot-redis-queue
+    ports:
+      - "127.0.0.1:6380:6379"
+    command:
+      - redis-server
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - noeviction
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+    volumes:
+      - redis_queue_data:/data
+    restart: unless-stopped
 
 volumes:
   postgres_data:
+  redis_queue_data:
+
