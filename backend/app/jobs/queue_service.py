@@ -1,9 +1,10 @@
 import os
 from typing import Callable
 
-from rq import Queue
-from rq.job import Job
 from redis import Redis
+from rq import Queue
+from rq.exceptions import NoSuchJobError
+from rq.job import Job
 
 from backend.app.jobs.connection import get_queue_connection
 
@@ -50,6 +51,67 @@ class QueueService:
         # Return the number of waiting jobs
         return self.queue.count
 
+    def get_job(self, job_id: str) -> Job | None:
+
+        # Retrieve a job from Redis
+        try:
+            job = Job.fetch(
+                job_id,
+                connection=self.connection,
+            )
+
+            # Restrict access to the indexing queue
+            if job.origin != self.queue.name:
+                return None
+
+            return job
+
+        except NoSuchJobError:
+            return None
+
+    @staticmethod
+    def get_status(job: Job) -> str:
+
+        # Map RQ states to API states
+        status = job.get_status(refresh=True).value
+
+        mapping = {
+            "started": "running",
+            "finished": "completed",
+        }
+
+        return mapping.get(status, status)
+
+    def get_job_details(self, job_id: str) -> dict | None:
+
+        # Retrieve job information
+        job = self.get_job(job_id)
+
+        if job is None:
+            return None
+
+        status = self.get_status(job)
+
+        # Return job lifecycle information
+        return {
+            "job_id": job.id,
+            "status": status,
+            "created_at": job.created_at,
+            "started_at": job.started_at,
+            "ended_at": job.ended_at,
+            "result": (
+                job.return_value()
+                if status == "completed"
+                else None
+            ),
+            "error": (
+                "Indexing job failed."
+                if status == "failed"
+                else None
+            ),
+        }
+
     def close(self) -> None:
 
+        # Release Redis connections
         self.connection.close()

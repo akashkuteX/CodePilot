@@ -51,6 +51,15 @@ from backend.app.caching.service import CacheService
 from backend.app.caching.version_provider import (
     RepositoryVersionProvider
 )
+from redis.exceptions import RedisError
+
+from backend.app.jobs.queue_service import QueueService
+from backend.app.jobs.tasks import index_repository_job
+
+from backend.app.api.schemas import (
+    JobSubmissionResponse,
+    JobStatusResponse,
+)
 import traceback
 
 
@@ -135,7 +144,9 @@ async def lifespan(app: FastAPI):
     app.state.agent_engine = agent_engine
 
     print("CodePilot services initialized.")
+    queue_service = QueueService()
 
+    app.state.queue_service = queue_service
     try:
         yield
 
@@ -143,7 +154,9 @@ async def lifespan(app: FastAPI):
         # Release persistent HTTP connections
         completion_service.close()
         cache_service.close()
+        queue_service.close()
 
+        del app.state.queue_service
         del app.state.cache_service
         del app.state.completion_service
         del app.state.search_engine
@@ -382,4 +395,61 @@ def run_agent(
         raise HTTPException(
             status_code=500,
             detail="Agent execution failed."
+        ) from exc
+
+@app.post(
+    "/index/async",
+    response_model=JobSubmissionResponse,
+    status_code=202,
+)
+def submit_indexing_job():
+
+    queue_service = app.state.queue_service
+
+    try:
+
+        # Submit indexing without waiting for execution
+        job = queue_service.enqueue(
+            index_repository_job,
+            app.state.repo_path,
+        )
+
+        return JobSubmissionResponse(
+            job_id=job.id,
+            status="queued",
+        )
+
+    except RedisError as exc:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Indexing queue is unavailable.",
+        ) from exc
+
+@app.get(
+    "/jobs/{job_id}",
+    response_model=JobStatusResponse,
+)
+def get_job_status(job_id: str):
+
+    queue_service = app.state.queue_service
+
+    try:
+
+        # Retrieve the current job state
+        details = queue_service.get_job_details(job_id)
+
+        if details is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Job not found or expired.",
+            )
+
+        return JobStatusResponse(**details)
+
+    except RedisError as exc:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Indexing queue is unavailable.",
         ) from exc

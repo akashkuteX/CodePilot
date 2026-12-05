@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field, ConfigDict
 from typing import Any
+from datetime import datetime
 
 
 # Shared request contract for search and chat
@@ -131,3 +132,21 @@ class AgentAPIResponse(BaseModel):
     tool_calls: list[ToolExecutionResponse]
     total_latency: float
     completed: bool
+
+class JobSubmissionResponse(BaseModel):
+
+    job_id: str
+    status: str
+
+
+class JobStatusResponse(BaseModel):
+
+    job_id: str
+    status: str
+
+    created_at: datetime | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+
+    result: IndexResponse | None = None
+    error: str | None = None
