@@ -148,5 +148,7 @@ class JobStatusResponse(BaseModel):
     started_at: datetime | None = None
     ended_at: datetime | None = None
 
+    retries_left: int = 0
+
     result: IndexResponse | None = None
     error: str | None = None
