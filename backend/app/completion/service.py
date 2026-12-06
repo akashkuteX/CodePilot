@@ -6,6 +6,7 @@ import httpx
 
 from .prompts import build_fim_prompt
 from .models import CompletionResult
+from ..security.redaction import redact_secrets
 
 
 class CompletionService:
@@ -39,7 +40,11 @@ class CompletionService:
 
         start = time.perf_counter()
 
-        # Limit surrounding code context
+        # Sanitize surrounding editor content
+        prefix = redact_secrets(prefix)
+        suffix = redact_secrets(suffix)
+
+        # Limit sanitized code context
         prefix = prefix[-3000:]
         suffix = suffix[:1000]
 
@@ -105,9 +110,12 @@ class CompletionService:
                 ) / 1e6
             })
 
+            # Sanitize generated completion
+            completion = redact_secrets(data["response"])
+
             # Return completion and performance metrics
             return CompletionResult(
-                completion=data["response"],
+                completion=completion,
                 total_latency=total_latency,
                 generation_latency=data.get(
                     "eval_duration", 0
