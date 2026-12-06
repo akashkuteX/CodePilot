@@ -61,12 +61,11 @@ from backend.app.api.schemas import (
     JobStatusResponse,
 )
 import traceback
-from fastapi import Depends
 
-from backend.app.security.auth import (
-    get_configured_api_key,
-    verify_api_key,
-)
+from backend.app.security.auth import get_configured_api_key
+
+from backend.app.security.rate_limiter import RateLimiter
+from backend.app.security.rate_limit_dependency import enforce_rate_limit
 
 
 # Application lifecycle
@@ -75,7 +74,8 @@ async def lifespan(app: FastAPI):
     get_configured_api_key()
     print("Initializing CodePilot services...")
 
-    
+    rate_limiter = RateLimiter()
+    app.state.rate_limiter = rate_limiter
     cache_service = CacheService()
 
     embedding_service = EmbeddingService(
@@ -171,7 +171,9 @@ async def lifespan(app: FastAPI):
         del app.state.repo_path
 
         agent_llm_service.close()
+        rate_limiter.close()
 
+        del app.state.rate_limiter
         del app.state.agent_engine
 
         print("CodePilot services stopped.")
@@ -193,7 +195,7 @@ def health():
 
 
 # Repository indexing endpoint
-@app.post("/index", response_model=IndexResponse, dependencies=[Depends(verify_api_key)])
+@app.post("/index", response_model=IndexResponse, dependencies=[Depends(enforce_rate_limit)])
 def index_repository(
     indexer: IncrementalIndexer = Depends(get_indexer),
     repo_path: str = Depends(get_repo_path)
@@ -229,7 +231,7 @@ def index_repository(
 
 
 # Semantic search endpoint
-@app.post("/search", response_model=SearchResponse, dependencies=[Depends(verify_api_key)])
+@app.post("/search", response_model=SearchResponse, dependencies=[Depends(enforce_rate_limit)])
 def search_repository(
     body: QueryRequest,
     engine: PersistentSearchEngine = Depends(get_search_engine)
@@ -268,7 +270,7 @@ def search_repository(
 
 
 # RAG chat endpoint
-@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(verify_api_key)])
+@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(enforce_rate_limit)])
 def chat(
     body: QueryRequest,
     engine: RAGEngine = Depends(get_rag_engine)
@@ -335,7 +337,7 @@ def chat(
 
 
 # FIM code completion endpoint
-@app.post("/complete", response_model=CompletionResponse, dependencies=[Depends(verify_api_key)])
+@app.post("/complete", response_model=CompletionResponse, dependencies=[Depends(enforce_rate_limit)])
 def complete_code(
     body: CompletionRequest,
     service: CompletionService = Depends(get_completion_service)
@@ -373,10 +375,14 @@ def complete_code(
             detail="Code completion failed."
         ) from exc
 
-@app.post("/agent", response_model=AgentAPIResponse, dependencies=[Depends(verify_api_key)])
+@app.post(
+    "/agent",
+    response_model=AgentAPIResponse,
+    dependencies=[Depends(enforce_rate_limit)]
+)
 def run_agent(
     body: AgentRequest,
-    engine: AgentEngine = Depends(get_agent_engine), dependencies=[Depends(verify_api_key)]
+    engine: AgentEngine = Depends(get_agent_engine)
 ):
     try:
         result = engine.run(body.query)
@@ -406,7 +412,7 @@ def run_agent(
 @app.post(
     "/index/async",
     response_model=JobSubmissionResponse,
-    status_code=202, dependencies=[Depends(verify_api_key)]
+    status_code=202, dependencies=[Depends(enforce_rate_limit)]
 )
 def submit_indexing_job():
 
@@ -434,7 +440,7 @@ def submit_indexing_job():
 
 @app.get(
     "/jobs/{job_id}",
-    response_model=JobStatusResponse, dependencies=[Depends(verify_api_key)]
+    response_model=JobStatusResponse, dependencies=[Depends(enforce_rate_limit)]
 )
 def get_job_status(job_id: str):
 
