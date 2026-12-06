@@ -66,6 +66,8 @@ from backend.app.security.auth import get_configured_api_key
 
 from backend.app.security.rate_limiter import RateLimiter
 from backend.app.security.rate_limit_dependency import enforce_rate_limit
+from fastapi.responses import JSONResponse
+from backend.app.health.service import HealthService
 
 
 # Application lifecycle
@@ -192,6 +194,15 @@ app = FastAPI(
 @app.get("/health", response_model=HealthResponse)
 def health():
     return HealthResponse(status="healthy")
+
+@app.get("/ready")
+def readiness():
+    result = HealthService().check_all()
+
+    return JSONResponse(
+        status_code=200 if result["status"] == "ready" else 503,
+        content=result
+    )
 
 
 # Repository indexing endpoint
