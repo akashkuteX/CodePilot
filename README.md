@@ -349,6 +349,56 @@ flowchart TD
     K -->|Failure| N[Best-effort Rollback]
     N --> M
 ```
+## Security and Reliability
+
+CodePilot implements multiple layers of security and operational protection for local AI-assisted software development.
+
+### Security
+
+- API key authentication using constant-time comparison.
+- VS Code SecretStorage for secure API key storage.
+- Sensitive file and directory exclusion.
+- Secret redaction before embedding generation and vector storage.
+- Policy-aware incremental indexing.
+- Prompt injection mitigation through instruction and context separation.
+- Repository path containment and read-only agent tools.
+- Atomic Redis-backed fixed-window rate limiting.
+- Fail-closed authentication and rate-limit enforcement.
+
+### API Rate Limits
+
+| Endpoint | Requests per minute |
+|---|---:|
+| `/chat` | 10 |
+| `/agent` | 5 |
+| `/complete` | 60 |
+| `/search` | 30 |
+| `/index` | 2 |
+| `/index/async` | 5 |
+| `/jobs/{job_id}` | 120 |
+
+Rate-limited requests return HTTP 429 with a Retry-After header. Rate limiter unavailability returns HTTP 503.
+
+### Health and Readiness
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Application liveness |
+| `GET /ready` | Dependency readiness |
+
+Readiness checks run concurrently across PostgreSQL, cache Redis, queue Redis and Ollama.
+
+The readiness endpoint returns HTTP 200 when all dependency checks pass and HTTP 503 when any dependency is unavailable.
+
+### Known Limitations
+
+- Secret redaction is pattern-based and cannot detect every credential.
+- Prompt injection mitigation does not guarantee complete protection.
+- Rate limits use a shared authenticated identity.
+- Redis eviction can affect rate-limit counters.
+- Readiness checks verify connectivity, not inference quality or worker availability.
+- Public health endpoints are intended for trusted local infrastructure.
+- The application is designed for local development rather than unrestricted public deployment.
 
 The editing pipeline is separate from the read-only agent.
 
