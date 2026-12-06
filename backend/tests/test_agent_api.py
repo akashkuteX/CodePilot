@@ -116,3 +116,31 @@ def test_unexpected_error(client):
     )
 
     assert response.status_code == 500
+
+import pytest
+from fastapi.testclient import TestClient
+
+TEST_API_KEY = "codepilot-test-key-not-for-production-123456"
+
+
+@pytest.fixture(autouse=True)
+def configure_test_authentication(monkeypatch):
+    # Configure a test-only credential
+    monkeypatch.setenv("CODEPILOT_API_KEY", TEST_API_KEY)
+
+    original_init = TestClient.__init__
+
+    def authenticated_init(self, *args, **kwargs):
+        # Preserve existing client headers
+        headers = dict(kwargs.get("headers") or {})
+        headers.setdefault("X-API-Key", TEST_API_KEY)
+        kwargs["headers"] = headers
+
+        original_init(self, *args, **kwargs)
+
+    # Authenticate existing regression test clients
+    monkeypatch.setattr(
+        TestClient,
+        "__init__",
+        authenticated_init
+    )
