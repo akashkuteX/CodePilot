@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from backend.app.security.policy import is_sensitive_path
+
 
 SUPPORTED_EXTENSIONS = {".py"}
 
@@ -27,11 +29,17 @@ def scan_repository(repo_path: str) -> list[Path]:
     # Traverse repository files
     for path in root.rglob("*"):
 
+        relative_path = path.relative_to(root)
+
         # Skip ignored directories and their contents
         if any(
             part in IGNORED_DIRECTORIES
-            for part in path.relative_to(root).parts
+            for part in relative_path.parts
         ):
+            continue
+
+        # Exclude sensitive files and directories
+        if is_sensitive_path(relative_path):
             continue
 
         # Collect supported source files

@@ -21,5 +21,10 @@ CREATE TABLE IF NOT EXISTS repository_snapshots (
     repo_path TEXT PRIMARY KEY,
     root_hash TEXT NOT NULL,
     file_hashes JSONB NOT NULL,
+    policy_version TEXT NOT NULL DEFAULT '0',
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Migrate existing repository snapshots
+ALTER TABLE repository_snapshots
+ADD COLUMN IF NOT EXISTS policy_version TEXT NOT NULL DEFAULT '0';

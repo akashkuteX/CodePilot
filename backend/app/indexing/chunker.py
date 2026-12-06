@@ -2,6 +2,7 @@ import ast
 import hashlib
 import tokenize
 from pathlib import Path
+from backend.app.security.redaction import redact_secrets
 
 from .models import CodeChunk
 
@@ -36,7 +37,10 @@ class CodeChunker:
             )
             end_line = node.end_lineno
 
-            code = "".join(lines[start_line - 1:end_line])
+            # Extract and sanitize source code
+            code = redact_secrets(
+                "".join(lines[start_line - 1:end_line])
+            )
 
             chunk_id = self.generate_hash(
                 f"{relative_path}:{chunk_type}:{symbol_name}"

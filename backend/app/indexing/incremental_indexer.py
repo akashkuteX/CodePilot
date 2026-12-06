@@ -12,6 +12,7 @@ from ..storage.vector_repository import VectorRepository
 from ..storage.snapshot_repository import SnapshotRepository
 from ..storage.database import get_connection
 from ..retrieval.models import EmbeddedChunk
+from ..security.policy import REDACTION_POLICY_VERSION
 
 
 class IncrementalIndexer:
@@ -64,6 +65,21 @@ class IncrementalIndexer:
 
             first_sync = previous is None
 
+            # Retrieve the previously applied security policy
+            previous_policy = (
+                self.snapshot_repository.get_policy_version(
+                    repo_path,
+                    conn
+                )
+            )
+
+            # Detect security policy changes
+            policy_changed = (
+                previous_policy != REDACTION_POLICY_VERSION
+            )
+
+            full_sync = first_sync or policy_changed
+
             if first_sync:
                 previous = MerkleTree({})
 
@@ -76,8 +92,8 @@ class IncrementalIndexer:
                 unchanged_files=len(changes.unchanged)
             )
 
-            # Skip unchanged repository snapshots
-            if not first_sync and (
+            # Skip only when source and policy are unchanged
+            if not full_sync and (
                 previous.root_hash == current.root_hash
             ):
                 result.total_latency = perf_counter() - start
@@ -87,9 +103,13 @@ class IncrementalIndexer:
                 conn
             )
 
-            changed_files = set(
-                changes.added + changes.modified
-            )
+            # Reprocess all files when the policy changes
+            if full_sync:
+                changed_files = set(current.file_hashes)
+            else:
+                changed_files = set(
+                    changes.added + changes.modified
+                )
 
             affected_files = changed_files | set(
                 changes.deleted
@@ -99,7 +119,7 @@ class IncrementalIndexer:
             metadata_updates = []
             current_ids = set()
 
-            # Parse only new or modified files
+            # Process files requiring synchronization
             for file_path in sorted(changed_files):
 
                 chunks = self.chunker.chunk_file(
@@ -113,8 +133,8 @@ class IncrementalIndexer:
 
                     old = existing.get(chunk.chunk_id)
 
-                    # Generate embeddings for new or changed code
-                    if old is None or (
+                    # Rebuild embeddings for changed code or policy
+                    if full_sync or old is None or (
                         old["content_hash"] != chunk.content_hash
                     ):
                         new_chunks.append(chunk)
@@ -129,18 +149,18 @@ class IncrementalIndexer:
                         ):
                             metadata_updates.append(chunk)
 
-            # Identify chunks that no longer exist
+            # Remove obsolete and newly excluded chunks
             deleted_ids = [
                 chunk_id
                 for chunk_id, metadata in existing.items()
                 if (
-                    first_sync
+                    full_sync
                     or metadata["file_path"] in affected_files
                 )
                 and chunk_id not in current_ids
             ]
 
-            # Generate embeddings only when necessary
+            # Generate embeddings for sanitized chunks
             embedded_chunks = []
 
             if new_chunks:
@@ -188,6 +208,7 @@ class IncrementalIndexer:
                 )
             )
 
+            # Persist the snapshot with the current policy
             self.snapshot_repository.save_snapshot(
                 repo_path,
                 current,
