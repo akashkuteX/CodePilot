@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.indexing.scanner import scan_repository
 from backend.app.retrieval.persistent_search import PersistentSearchEngine
+from backend.app.security.policy import is_sensitive_path
+from backend.app.security.redaction import redact_secrets
 
 from .models import Tool
 from .registry import ToolRegistry
@@ -57,8 +59,16 @@ class RepositoryTools:
         for path in scan_repository(str(self.root)):
             resolved = path.resolve()
 
-            if resolved.is_relative_to(self.root):
-                files.append(resolved)
+            if not resolved.is_relative_to(self.root):
+                continue
+
+            relative_path = resolved.relative_to(self.root)
+
+            # Exclude sensitive files
+            if is_sensitive_path(relative_path):
+                continue
+
+            files.append(resolved)
 
         return files
 
@@ -69,10 +79,18 @@ class RepositoryTools:
         if requested.is_absolute() or requested.drive:
             raise ValueError("Absolute paths are not allowed.")
 
+        # Reject sensitive requested paths
+        if is_sensitive_path(requested):
+            raise ValueError("File is not allowed.")
+
         target = (self.root / requested).resolve()
 
         if not target.is_relative_to(self.root):
             raise ValueError("Path outside repository.")
+
+        # Reject sensitive resolved paths
+        if is_sensitive_path(target.relative_to(self.root)):
+            raise ValueError("File is not allowed.")
 
         if target not in self._allowed_files():
             raise ValueError("File is not allowed.")
@@ -81,7 +99,18 @@ class RepositoryTools:
 
     # Search relevant code using embeddings
     def search_code(self, query: str, top_k: int = 3) -> list:
-        results = self.search_engine.search(query, top_k)
+
+        sanitized_query = redact_secrets(query)
+
+        results = self.search_engine.search(
+            sanitized_query,
+            top_k
+        )
+
+        allowed_paths = {
+            path.relative_to(self.root).as_posix()
+            for path in self._allowed_files()
+        }
 
         return [
             {
@@ -89,13 +118,16 @@ class RepositoryTools:
                 "symbol": result.chunk.symbol_name,
                 "start_line": result.chunk.start_line,
                 "end_line": result.chunk.end_line,
-                "code": result.chunk.code[:2000],
+                "code": redact_secrets(
+                    result.chunk.code
+                )[:2000],
                 "score": round(result.score, 4)
             }
             for result in results
+            if result.chunk.file_path in allowed_paths
         ]
 
-    # Read a bounded amount of source code
+    # Read a bounded amount of sanitized source code
     def read_file(self, file_path: str) -> dict:
         target = self._resolve_file(file_path)
 
@@ -103,15 +135,23 @@ class RepositoryTools:
             raise ValueError("File exceeds size limit.")
 
         with tokenize.open(target) as file:
-            content = file.read(self.MAX_FILE_CHARS + 1)
+            content = file.read(self.MAX_FILE_SIZE + 1)
+
+        if len(content) > self.MAX_FILE_SIZE:
+            raise ValueError("File exceeds size limit.")
+
+        # Redact before truncating source content
+        sanitized = redact_secrets(content)
 
         return {
-            "file_path": target.relative_to(self.root).as_posix(),
-            "content": content[:self.MAX_FILE_CHARS],
-            "truncated": len(content) > self.MAX_FILE_CHARS
+            "file_path": target.relative_to(
+                self.root
+            ).as_posix(),
+            "content": sanitized[:self.MAX_FILE_CHARS],
+            "truncated": len(sanitized) > self.MAX_FILE_CHARS
         }
 
-    # List repository source files
+    # List permitted repository source files
     def list_files(self) -> dict:
         files = self._allowed_files()
 
@@ -124,7 +164,7 @@ class RepositoryTools:
             "truncated": len(files) > self.MAX_FILES
         }
 
-    # Find textual symbol references
+    # Find textual references in sanitized source code
     def find_references(self, symbol: str) -> dict:
         pattern = re.compile(
             rf"\b{re.escape(symbol)}\b"
@@ -134,29 +174,39 @@ class RepositoryTools:
 
         for path in self._allowed_files():
 
-            if path.stat().st_size > self.MAX_FILE_SIZE:
-                continue
-
             try:
+                if path.stat().st_size > self.MAX_FILE_SIZE:
+                    continue
+
                 with tokenize.open(path) as file:
-                    for line_number, line in enumerate(file, 1):
+                    content = file.read(self.MAX_FILE_SIZE + 1)
 
-                        if pattern.search(line):
-                            references.append({
-                                "file_path": path.relative_to(
-                                    self.root
-                                ).as_posix(),
-                                "line": line_number,
-                                "code": line.strip()[:300]
-                            })
+                if len(content) > self.MAX_FILE_SIZE:
+                    continue
 
-                        if len(references) > self.MAX_REFERENCES:
-                            return {
-                                "references": references[
-                                    :self.MAX_REFERENCES
-                                ],
-                                "truncated": True
-                            }
+                # Search only sanitized source content
+                sanitized = redact_secrets(content)
+
+                for line_number, line in enumerate(
+                    sanitized.splitlines(), 1
+                ):
+
+                    if pattern.search(line):
+                        references.append({
+                            "file_path": path.relative_to(
+                                self.root
+                            ).as_posix(),
+                            "line": line_number,
+                            "code": line.strip()[:300]
+                        })
+
+                    if len(references) > self.MAX_REFERENCES:
+                        return {
+                            "references": references[
+                                :self.MAX_REFERENCES
+                            ],
+                            "truncated": True
+                        }
 
             except (OSError, UnicodeError, SyntaxError):
                 continue
