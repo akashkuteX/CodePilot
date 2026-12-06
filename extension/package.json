@@ -11,11 +11,25 @@
         "Other"
     ],
     "activationEvents": [
-    "onView:codepilot.chatView",
-    "onLanguage:python"
-],
+        "onView:codepilot.chatView",
+        "onLanguage:python",
+        "onCommand:codepilot.setApiKey",
+        "onCommand:codepilot.clearApiKey"
+    ],
     "main": "./out/extension.js",
     "contributes": {
+        "commands": [
+            {
+                "command": "codepilot.setApiKey",
+                "title": "Set API Key",
+                "category": "CodePilot"
+            },
+            {
+                "command": "codepilot.clearApiKey",
+                "title": "Clear API Key",
+                "category": "CodePilot"
+            }
+        ],
         "viewsContainers": {
             "activitybar": [
                 {

@@ -1,3 +1,5 @@
+import * as vscode from "vscode";
+
 import {
     QueryRequest,
     HealthResponse,
@@ -8,98 +10,126 @@ import {
     CompletionResponse
 } from "./types";
 
+export const API_KEY_SECRET = "codepilot.apiKey";
 
 export class ApiClient {
 
     constructor(
+        private readonly secrets: vscode.SecretStorage,
         private readonly baseUrl: string =
             "http://127.0.0.1:8000"
     ) {}
 
-
     // Execute an HTTP request with timeout and error handling
     private async request<T>(
-    endpoint: string,
-    method: "GET" | "POST" = "GET",
-    body?: QueryRequest | CompletionRequest,
-    timeout: number = 150000,
-    signal?: AbortSignal
-): Promise<T> {
+        endpoint: string,
+        method: "GET" | "POST" = "GET",
+        body?: QueryRequest | CompletionRequest,
+        timeout: number = 150000,
+        signal?: AbortSignal
+    ): Promise<T> {
 
-    const controller = new AbortController();
+        const controller = new AbortController();
 
-    // Enforce the request timeout
-    const timer = setTimeout(
-        () => controller.abort(),
-        timeout
-    );
-
-    // Forward external cancellation
-    const onAbort = () => controller.abort();
-
-    signal?.addEventListener("abort", onAbort);
-
-    if (signal?.aborted) {
-        controller.abort();
-    }
-
-    try {
-        const response = await fetch(
-            `${this.baseUrl}${endpoint}`,
-            {
-                method,
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: body
-                    ? JSON.stringify(body)
-                    : undefined,
-                signal: controller.signal
-            }
+        // Enforce the request timeout
+        const timer = setTimeout(
+            () => controller.abort(),
+            timeout
         );
 
-        if (!response.ok) {
-            const error = await response.json()
-                .catch(() => null) as {
-                    detail?: unknown
-                } | null;
+        // Forward external cancellation
+        const onAbort = () => controller.abort();
 
-            const detail =
-                typeof error?.detail === "string"
-                    ? error.detail
-                    : `Request failed: HTTP ${response.status}`;
-
-            throw new Error(detail);
-        }
-
-        return await response.json() as T;
-
-    } catch (error) {
+        signal?.addEventListener("abort", onAbort);
 
         if (signal?.aborted) {
-            throw new Error("Request cancelled.");
+            controller.abort();
         }
 
-        if (controller.signal.aborted) {
-            throw new Error("Request timed out.");
-        }
+        try {
 
-        if (error instanceof TypeError) {
-            throw new Error(
-                "Unable to communicate with CodePilot backend."
+            const headers: Record<string, string> = {
+                "Content-Type": "application/json"
+            };
+
+            // Attach credentials only to protected endpoints
+            if (endpoint !== "/health") {
+
+                const apiKey = await this.secrets.get(
+                    API_KEY_SECRET
+                );
+
+                if (!apiKey) {
+                    throw new Error(
+                        "API key not configured. Run CodePilot: Set API Key."
+                    );
+                }
+
+                headers["X-API-Key"] = apiKey;
+            }
+
+            const response = await fetch(
+                `${this.baseUrl}${endpoint}`,
+                {
+                    method,
+                    headers,
+                    body: body
+                        ? JSON.stringify(body)
+                        : undefined,
+                    signal: controller.signal,
+                    redirect: "error"
+                }
             );
+
+            // Provide actionable authentication errors
+            if (response.status === 401) {
+                throw new Error(
+                    "Invalid API key. Run CodePilot: Set API Key."
+                );
+            }
+
+            if (!response.ok) {
+
+                const error = await response.json()
+                    .catch(() => null) as {
+                        detail?: unknown
+                    } | null;
+
+                const detail =
+                    typeof error?.detail === "string"
+                        ? error.detail
+                        : `Request failed: HTTP ${response.status}`;
+
+                throw new Error(detail);
+            }
+
+            return await response.json() as T;
+
+        } catch (error) {
+
+            if (signal?.aborted) {
+                throw new Error("Request cancelled.");
+            }
+
+            if (controller.signal.aborted) {
+                throw new Error("Request timed out.");
+            }
+
+            if (error instanceof TypeError) {
+                throw new Error(
+                    "Unable to communicate with CodePilot backend."
+                );
+            }
+
+            throw error;
+
+        } finally {
+
+            // Clean up timers and listeners
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", onAbort);
         }
-
-        throw error;
-
-    } finally {
-
-        // Clean up timers and listeners
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
     }
-}
-
 
     // Check backend availability
     public health(): Promise<HealthResponse> {
@@ -112,7 +142,6 @@ export class ApiClient {
         );
     }
 
-
     // Synchronize repository changes
     public index(): Promise<IndexResponse> {
 
@@ -121,7 +150,6 @@ export class ApiClient {
             "POST"
         );
     }
-
 
     // Perform semantic code search
     public search(
@@ -139,7 +167,6 @@ export class ApiClient {
         );
     }
 
-
     // Ask a repository-aware question
     public chat(
         query: string,
@@ -156,6 +183,7 @@ export class ApiClient {
         );
     }
 
+    // Generate inline code completion
     public complete(
         prefix: string,
         suffix: string,
@@ -171,4 +199,3 @@ export class ApiClient {
         );
     }
 }
-    

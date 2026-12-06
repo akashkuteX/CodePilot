@@ -2,8 +2,10 @@ import pytest
 
 from backend.app.indexing.models import CodeChunk
 from backend.app.retrieval.models import SearchResult
+from fastapi.testclient import TestClient
 
 
+TEST_API_KEY = "codepilot-test-key-not-for-production-123456"
 @pytest.fixture
 def make_result():
 
@@ -35,3 +37,23 @@ def make_result():
         )
 
     return factory
+
+@pytest.fixture(autouse=True)
+def configure_test_authentication(monkeypatch):
+    # Configure the test credential
+    monkeypatch.setenv("CODEPILOT_API_KEY", TEST_API_KEY)
+
+    # Preserve the original constructor
+    original_init = TestClient.__init__
+
+    def authenticated_init(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+
+        # Attach the test credential
+        self.headers.setdefault("X-API-Key", TEST_API_KEY)
+
+    monkeypatch.setattr(
+        TestClient,
+        "__init__",
+        authenticated_init
+    )

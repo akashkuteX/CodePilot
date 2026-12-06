@@ -61,12 +61,18 @@ from backend.app.api.schemas import (
     JobStatusResponse,
 )
 import traceback
+from fastapi import Depends
+
+from backend.app.security.auth import (
+    get_configured_api_key,
+    verify_api_key,
+)
 
 
 # Application lifecycle
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-
+    get_configured_api_key()
     print("Initializing CodePilot services...")
 
     
@@ -187,7 +193,7 @@ def health():
 
 
 # Repository indexing endpoint
-@app.post("/index", response_model=IndexResponse)
+@app.post("/index", response_model=IndexResponse, dependencies=[Depends(verify_api_key)])
 def index_repository(
     indexer: IncrementalIndexer = Depends(get_indexer),
     repo_path: str = Depends(get_repo_path)
@@ -223,7 +229,7 @@ def index_repository(
 
 
 # Semantic search endpoint
-@app.post("/search", response_model=SearchResponse)
+@app.post("/search", response_model=SearchResponse, dependencies=[Depends(verify_api_key)])
 def search_repository(
     body: QueryRequest,
     engine: PersistentSearchEngine = Depends(get_search_engine)
@@ -262,7 +268,7 @@ def search_repository(
 
 
 # RAG chat endpoint
-@app.post("/chat", response_model=ChatResponse)
+@app.post("/chat", response_model=ChatResponse, dependencies=[Depends(verify_api_key)])
 def chat(
     body: QueryRequest,
     engine: RAGEngine = Depends(get_rag_engine)
@@ -329,7 +335,7 @@ def chat(
 
 
 # FIM code completion endpoint
-@app.post("/complete", response_model=CompletionResponse)
+@app.post("/complete", response_model=CompletionResponse, dependencies=[Depends(verify_api_key)])
 def complete_code(
     body: CompletionRequest,
     service: CompletionService = Depends(get_completion_service)
@@ -367,10 +373,10 @@ def complete_code(
             detail="Code completion failed."
         ) from exc
 
-@app.post("/agent", response_model=AgentAPIResponse)
+@app.post("/agent", response_model=AgentAPIResponse, dependencies=[Depends(verify_api_key)])
 def run_agent(
     body: AgentRequest,
-    engine: AgentEngine = Depends(get_agent_engine)
+    engine: AgentEngine = Depends(get_agent_engine), dependencies=[Depends(verify_api_key)]
 ):
     try:
         result = engine.run(body.query)
@@ -400,7 +406,7 @@ def run_agent(
 @app.post(
     "/index/async",
     response_model=JobSubmissionResponse,
-    status_code=202,
+    status_code=202, dependencies=[Depends(verify_api_key)]
 )
 def submit_indexing_job():
 
@@ -428,7 +434,7 @@ def submit_indexing_job():
 
 @app.get(
     "/jobs/{job_id}",
-    response_model=JobStatusResponse,
+    response_model=JobStatusResponse, dependencies=[Depends(verify_api_key)]
 )
 def get_job_status(job_id: str):
 
