@@ -31,6 +31,10 @@ def scan_repository(repo_path: str) -> list[Path]:
 
         relative_path = path.relative_to(root)
 
+        # Exclude evaluation data from the searchable corpus
+        if relative_path.as_posix().startswith("backend/app/evaluation/"):
+            continue
+
         # Skip ignored directories and their contents
         if any(
             part in IGNORED_DIRECTORIES
