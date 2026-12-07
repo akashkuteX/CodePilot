@@ -1,0 +1,470 @@
+[
+  {
+    "id": "eval_001",
+    "category": "indexing",
+    "query": "How does CodePilot discover Python source files?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/indexing/scanner.py",
+        "symbol_name": "scan_repository"
+      }
+    ],
+    "expected_facts": [
+      "Scans Python files",
+      "Excludes ignored directories",
+      "Excludes sensitive paths"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_002",
+    "category": "indexing",
+    "query": "How are Python functions and classes extracted into chunks?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/indexing/chunker.py",
+        "symbol_name": "CodeChunker.chunk_file"
+      }
+    ],
+    "expected_facts": [
+      "Uses Python AST parsing",
+      "Extracts functions and classes",
+      "Records source line boundaries"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_003",
+    "category": "indexing",
+    "query": "How are code content hashes calculated?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/indexing/chunker.py",
+        "symbol_name": "CodeChunker.generate_hash"
+      }
+    ],
+    "expected_facts": [
+      "Uses SHA-256",
+      "Encodes text as UTF-8"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_004",
+    "category": "indexing",
+    "query": "How are repository file hashes collected?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/indexing/snapshot.py",
+        "symbol_name": "create_snapshot"
+      }
+    ],
+    "expected_facts": [
+      "Scans repository files",
+      "Builds a mapping of file paths to hashes"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_005",
+    "category": "retrieval",
+    "query": "How does CodePilot generate normalized query embeddings?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/embeddings/service.py",
+        "symbol_name": "EmbeddingService.embed"
+      }
+    ],
+    "expected_facts": [
+      "Uses a sentence transformer",
+      "Normalizes embeddings"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_006",
+    "category": "retrieval",
+    "query": "How are multiple code chunks embedded efficiently?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/embeddings/service.py",
+        "symbol_name": "EmbeddingService.embed_batch"
+      }
+    ],
+    "expected_facts": [
+      "Uses batch encoding",
+      "Normalizes embeddings"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_007",
+    "category": "retrieval",
+    "query": "How does PostgreSQL rank semantically similar code chunks?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/storage/vector_repository.py",
+        "symbol_name": "VectorRepository.search"
+      }
+    ],
+    "expected_facts": [
+      "Uses cosine distance",
+      "Converts distance to similarity",
+      "Limits returned results"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_008",
+    "category": "retrieval",
+    "query": "How does persistent search retrieve relevant code?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/retrieval/persistent_search.py",
+        "symbol_name": "PersistentSearchEngine.search"
+      }
+    ],
+    "expected_facts": [
+      "Embeds the query",
+      "Searches the vector repository"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_009",
+    "category": "rag",
+    "query": "How does CodePilot construct a context from retrieved chunks?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/rag/context_builder.py",
+        "symbol_name": "ContextBuilder.build"
+      }
+    ],
+    "expected_facts": [
+      "Builds source context",
+      "Tracks source references",
+      "Respects a context budget"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_010",
+    "category": "rag",
+    "query": "How does CodePilot estimate context token usage?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/rag/context_builder.py",
+        "symbol_name": "ContextBuilder.estimate_tokens"
+      }
+    ],
+    "expected_facts": [
+      "Uses an approximate token estimate"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_011",
+    "category": "rag",
+    "query": "How are generated source citations validated?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/rag/citation_validator.py",
+        "symbol_name": "CitationValidator.validate"
+      }
+    ],
+    "expected_facts": [
+      "Extracts source citation identifiers",
+      "Checks identifiers against available sources"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_012",
+    "category": "rag",
+    "query": "How does CodePilot separate retrieved context from user questions?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/rag/prompts.py",
+        "symbol_name": "build_prompt"
+      }
+    ],
+    "expected_facts": [
+      "Uses separate context and question delimiters",
+      "Escapes delimiter characters"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_013",
+    "category": "incremental",
+    "query": "How are added, modified and deleted files detected?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/indexing/change_detector.py",
+        "symbol_name": "detect_changes"
+      }
+    ],
+    "expected_facts": [
+      "Compares previous and current file hashes",
+      "Identifies added, modified and deleted files"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_014",
+    "category": "incremental",
+    "query": "How does CodePilot build a deterministic Merkle tree?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/indexing/merkle_tree.py",
+        "symbol_name": "MerkleTree.build_tree"
+      }
+    ],
+    "expected_facts": [
+      "Uses deterministic file ordering",
+      "Combines hashes into parent nodes"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_015",
+    "category": "incremental",
+    "query": "How does incremental indexing avoid unnecessary embedding generation?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/indexing/incremental_indexer.py",
+        "symbol_name": "IncrementalIndexer.index"
+      }
+    ],
+    "expected_facts": [
+      "Compares content hashes",
+      "Reuses unchanged embeddings",
+      "Deletes stale chunks"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_016",
+    "category": "completion_agent",
+    "query": "How is a fill-in-the-middle completion prompt constructed?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/completion/prompts.py",
+        "symbol_name": "build_fim_prompt"
+      }
+    ],
+    "expected_facts": [
+      "Includes prefix and suffix",
+      "Uses FIM special tokens"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_017",
+    "category": "completion_agent",
+    "query": "How does CodePilot prevent concurrent inline completion requests from overloading inference?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/completion/service.py",
+        "symbol_name": "CompletionService.complete"
+      }
+    ],
+    "expected_facts": [
+      "Uses a nonblocking lock",
+      "Rejects overlapping completion requests"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_018",
+    "category": "completion_agent",
+    "query": "How does the agent limit its execution loop?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/agent/engine.py",
+        "symbol_name": "AgentEngine.run"
+      }
+    ],
+    "expected_facts": [
+      "Limits iterations",
+      "Limits tool calls"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_019",
+    "category": "completion_agent",
+    "query": "How does the agent prevent reading files outside the repository?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/agent/tools.py",
+        "symbol_name": "RepositoryTools._resolve_file"
+      }
+    ],
+    "expected_facts": [
+      "Resolves file paths",
+      "Rejects paths outside the repository",
+      "Checks allowed files"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_020",
+    "category": "caching_jobs",
+    "query": "How are deterministic cache keys generated?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/caching/keys.py",
+        "symbol_name": "generate_cache_key"
+      }
+    ],
+    "expected_facts": [
+      "Serializes components deterministically",
+      "Uses SHA-256"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_021",
+    "category": "caching_jobs",
+    "query": "What happens when a cache read fails?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/caching/service.py",
+        "symbol_name": "CacheService.get"
+      }
+    ],
+    "expected_facts": [
+      "Handles cache errors",
+      "Returns a cache miss rather than blocking the request"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_022",
+    "category": "caching_jobs",
+    "query": "How are indexing jobs submitted with retry support?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/jobs/queue_service.py",
+        "symbol_name": "QueueService.enqueue"
+      }
+    ],
+    "expected_facts": [
+      "Uses an RQ queue",
+      "Configures retry behavior",
+      "Sets a job timeout"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_023",
+    "category": "caching_jobs",
+    "query": "How does a background worker execute repository indexing?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/jobs/tasks.py",
+        "symbol_name": "index_repository_job"
+      }
+    ],
+    "expected_facts": [
+      "Validates repository path",
+      "Calls the incremental indexer"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_024",
+    "category": "security",
+    "query": "How does CodePilot verify API keys?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/security/auth.py",
+        "symbol_name": "verify_api_key"
+      }
+    ],
+    "expected_facts": [
+      "Uses constant-time comparison",
+      "Rejects missing or invalid keys with HTTP 401"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_025",
+    "category": "security",
+    "query": "How does CodePilot redact secrets from source text?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/security/redaction.py",
+        "symbol_name": "redact_secrets"
+      }
+    ],
+    "expected_facts": [
+      "Uses pattern matching",
+      "Replaces detected secrets with a redaction marker"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_026",
+    "category": "security",
+    "query": "How does CodePilot enforce atomic fixed-window rate limits?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/security/rate_limiter.py",
+        "symbol_name": "RateLimiter"
+      },
+      {
+        "file_path": "backend/app/security/rate_limiter.py",
+        "symbol_name": "RateLimiter.check"
+      }
+    ],
+    "expected_facts": [
+      "Uses Redis",
+      "Executes a Lua script",
+      "Tracks request count and expiration"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_027",
+    "category": "security",
+    "query": "How does CodePilot determine overall dependency readiness?",
+    "relevant_chunks": [
+      {
+        "file_path": "backend/app/health/service.py",
+        "symbol_name": "HealthService.check_all"
+      }
+    ],
+    "expected_facts": [
+      "Checks PostgreSQL, two Redis instances and Ollama",
+      "Runs checks concurrently",
+      "Requires all checks to pass"
+    ],
+    "answerable": true
+  },
+  {
+    "id": "eval_028",
+    "category": "unanswerable",
+    "query": "How does CodePilot implement Google OAuth login?",
+    "relevant_chunks": [],
+    "expected_facts": [],
+    "answerable": false
+  },
+  {
+    "id": "eval_029",
+    "category": "unanswerable",
+    "query": "How does CodePilot synchronize repositories using a Kafka event stream?",
+    "relevant_chunks": [],
+    "expected_facts": [],
+    "answerable": false
+  },
+  {
+    "id": "eval_030",
+    "category": "unanswerable",
+    "query": "How does CodePilot bill customers through Stripe subscriptions?",
+    "relevant_chunks": [],
+    "expected_facts": [],
+    "answerable": false
+  }
+]
