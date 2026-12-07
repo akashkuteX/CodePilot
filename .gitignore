@@ -39,3 +39,6 @@ extension/node_modules/
 extension/out/
 extension/*.vsix
 
+# Generated evaluation artifacts
+backend/app/evaluation/generation_results.json
+
