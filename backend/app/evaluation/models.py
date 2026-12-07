@@ -38,3 +38,23 @@ class EvaluationCase(BaseModel):
             raise ValueError("Duplicate relevant chunks.")
 
         return self
+
+class RetrievalMetrics(BaseModel):
+    case_id: str
+    k: int
+    retrieved_count: int
+    relevant_count: int
+    matched_count: int
+    precision: float
+    recall: float
+    reciprocal_rank: float
+    hit: int
+
+
+class RetrievalSummary(BaseModel):
+    k: int
+    total_cases: int
+    mean_precision: float
+    mean_recall: float
+    mrr: float
+    hit_rate: float
