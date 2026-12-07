@@ -730,6 +730,26 @@ The original failed job remained failed.
 
 Restoring PostgreSQL does not automatically restart jobs that have already exhausted their retries.
 
+## Evaluation & Benchmarks
+
+CodePilot includes an evaluation framework for measuring retrieval quality, generation accuracy, citation validity, abstention behavior, and concurrent API performance.
+
+| Metric | Baseline |
+|---|---:|
+| Retrieval Recall@5 | 62.96% |
+| Retrieval MRR@5 | 0.4056 |
+| Expected fact coverage | 70.97% |
+| Citation identifier validity | 100% |
+| Citation presence | 33.33% |
+| Average RAG latency | 8.147s |
+| Concurrent throughput improvement | 2.25x |
+| Concurrent benchmark success rate | 100% |
+| Evaluation dataset | 30 questions |
+
+All benchmarks were performed using local infrastructure and open-source models.
+
+For detailed results, methodology, limitations, and reproduction instructions, see the [Evaluation Report](docs/evaluation.md).
+
 ## Technology Stack
 
 | Component | Technology |
