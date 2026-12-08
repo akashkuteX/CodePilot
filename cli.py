@@ -1,4 +1,5 @@
 import argparse
+import os
 
 from backend.app.embeddings.service import EmbeddingService
 from backend.app.storage.vector_repository import VectorRepository
@@ -125,7 +126,8 @@ def main():
 
     search_engine = PersistentSearchEngine(
         embedding_service,
-        repository
+        repository,
+        search_mode=os.getenv("SEARCH_MODE", "semantic"),
     )
 
     if args.command == "index":
