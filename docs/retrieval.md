@@ -146,7 +146,7 @@ Cosine similarity is calculated from cosine distance:
 
 Semantic retrieval can identify conceptually related code even when the query does not contain the exact source identifier.
 
-HNSW indexing is supported by pgvector for approximate nearest-neighbor retrieval. The active database index configuration should be verified when reproducing benchmarks.
+The database schema defines an HNSW index using pgvector's `vector_cosine_ops` operator class, with `m=16` and `ef_construction=64`, to support approximate nearest-neighbor retrieval with cosine distance. PostgreSQL may choose an exact scan for smaller datasets based on its query planner.
 
 ## Lexical Retrieval
 
