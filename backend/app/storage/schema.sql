@@ -28,3 +28,48 @@ CREATE TABLE IF NOT EXISTS repository_snapshots (
 -- Migrate existing repository snapshots
 ALTER TABLE repository_snapshots
 ADD COLUMN IF NOT EXISTS policy_version TEXT NOT NULL DEFAULT '0';
+
+-- Normalize source code and identifiers for lexical search
+CREATE OR REPLACE FUNCTION code_search_normalize(value TEXT)
+RETURNS TEXT
+LANGUAGE SQL
+IMMUTABLE
+STRICT
+PARALLEL SAFE
+AS $$
+    SELECT lower(
+        regexp_replace(
+            regexp_replace(
+                value,
+                '([a-z0-9])([A-Z])',
+                '\1 \2',
+                'g'
+            ),
+            '[^a-zA-Z0-9]+',
+            ' ',
+            'g'
+        )
+    );
+$$;
+
+-- Automatically maintain searchable code documents
+ALTER TABLE code_chunks
+ADD COLUMN IF NOT EXISTS search_vector TSVECTOR
+GENERATED ALWAYS AS (
+    setweight(
+        to_tsvector('simple', code_search_normalize(symbol_name)),
+        'A'
+    ) ||
+    setweight(
+        to_tsvector('simple', code_search_normalize(file_path)),
+        'B'
+    ) ||
+    setweight(
+        to_tsvector('simple', code_search_normalize(code)),
+        'C'
+    )
+) STORED;
+
+-- Accelerate lexical search
+CREATE INDEX IF NOT EXISTS idx_code_chunks_search_vector
+ON code_chunks USING GIN(search_vector);
