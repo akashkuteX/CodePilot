@@ -150,3 +150,201 @@ CodePilot demonstrates a functional local-first RAG architecture with repository
 The evaluation establishes a reproducible initial baseline and identifies measurable opportunities for improving retrieval quality, generation reliability, and inference performance.
 
 These results represent preliminary local benchmarks rather than production service-level guarantees.
+
+## Experimental Environment
+
+All experiments were conducted using local infrastructure.
+
+| Component | Configuration |
+|---|---|
+| Operating system | Windows 11 |
+| GPU | NVIDIA GTX 1650 Ti |
+| GPU memory | 4 GB |
+| System memory | Approximately 16 GB |
+| Inference | Ollama |
+| Database | PostgreSQL with pgvector |
+| Caching and queues | Redis and RQ |
+
+Results represent local engineering experiments rather than production service-level guarantees.
+
+## Inline Completion Performance
+
+| Metric | Baseline | Optimized |
+|---|---:|---:|
+| Mean backend latency | 2,583.4 ms | 223.2 ms |
+| Latency reduction | — | 91.4% |
+| Speedup | — | 11.6x |
+
+The optimization combined persistent HTTPX connection reuse with disabled environment proxy configuration.
+
+The baseline used five sequential requests. Three recorded optimized warm requests measured 177.56 ms, 222.90 ms, and 269.07 ms.
+
+The individual contributions of connection reuse and proxy configuration were not isolated.
+
+The estimated latency including the 350 ms extension debounce is approximately 573 ms. This excludes additional transport and rendering overhead.
+
+## RAG Caching Performance
+
+| Experiment | Uncached | Cached | Reduction |
+|---|---:|---:|---:|
+| Initial paired query | 13.16 s | 214.71 ms | 98.37% |
+| Post-indexing mean | 6.35 s | 73.66 ms | 98.84% |
+
+The fastest observed cache hit was 66.04 ms.
+
+These experiments used small local samples. Model warm-up and runtime conditions may influence observed latency.
+
+### Repository Version Integration
+
+A controlled integration experiment indexed a temporary Python function returning a discount percentage.
+
+The initial function applied a 15% discount. After changing the implementation to 25% and synchronizing the repository, the RAG response reflected the updated value.
+
+| Request | Observed Result | Total Pipeline Latency |
+|---|---|---:|
+| Initial query | Correct 15% discount | 29.868 s |
+| Repeated query | Correct 15% discount | 0.577 s |
+| Query after modification and indexing | Correct 25% discount | 3.556 s |
+
+The repeated request recorded zero retrieval, augmentation, generation, and citation validation latency, consistent with a RAG cache hit.
+
+The experiment demonstrated that repository synchronization and version-aware caching can return updated source-grounded answers after code changes.
+
+The initial and subsequent requests may have experienced different model residency conditions.
+
+## Incremental Indexing Verification
+
+Controlled repository modifications were used to verify selective embedding generation.
+
+| Scenario | Observed Behavior |
+|---|---|
+| Added Python file containing three functions | Three embeddings generated |
+| Modified one function | One embedding generated, two reused |
+| Deleted temporary source file | Three stale chunks removed |
+| Repeated indexing of unchanged repository | Zero redundant embeddings generated |
+
+The implementation avoids unnecessary embedding generation but still scans and hashes repository files.
+
+A formal comparison against full repository reindexing has not been performed.
+
+## Background Processing Performance
+
+| Metric | Observed Result |
+|---|---:|
+| Asynchronous submission latency | 238 ms |
+| Initial queue waiting time | 47.72 ms |
+| Initial worker execution | 18.57 s |
+| Initial indexing pipeline execution | 8.36 s |
+| Successful execution after database recovery | 12.68 s |
+| Unchanged repository synchronization | 6.156 s |
+
+Asynchronous submission reduces client blocking time rather than underlying indexing execution time.
+
+Worker execution can include model initialization and processing overhead outside the measured indexing pipeline.
+
+### Background Failure Recovery
+
+PostgreSQL was intentionally stopped during a background indexing experiment.
+
+| Reliability Metric | Observed Result |
+|---|---|
+| Total execution attempts | 3 |
+| Automatic retries | 2 |
+| Failure lifecycle duration | 40.04 s |
+| Job identifier preserved | Yes |
+| Failed job registry entry | Confirmed |
+| Sanitized failure response | Confirmed |
+| Successful new job after database recovery | Confirmed |
+| Worker restart required | No |
+
+The original failed job remained failed after dependency recovery.
+
+These observations do not establish exactly-once execution or comprehensive crash safety.
+
+## Agent Execution Observations
+
+| Metric | Initial Experiment | Revised Configuration |
+|---|---:|---:|
+| Total latency | 57.13 s | 9.70 s |
+| Model iterations | 3 | 2 |
+| Successful tool calls | 1/2 | 1/1 |
+
+The revised configuration used improved tool descriptions and prompt instructions.
+
+These are individual observations rather than a controlled statistical benchmark.
+
+A separate experiment successfully read the requested source file but generated an incorrect FIM example.
+
+Tool execution success does not guarantee answer faithfulness.
+
+## Automated Regression Testing
+
+The backend regression suite contains 333 collected tests.
+
+The suite covers:
+
+- Repository scanning and AST chunking.
+- Embedding generation and similarity.
+- Merkle snapshots and incremental indexing.
+- Semantic, lexical, and hybrid retrieval.
+- Reciprocal Rank Fusion.
+- Context construction and citation validation.
+- API request and response contracts.
+- Inline completion.
+- Agent tools and execution limits.
+- Editing proposals and rollback.
+- Cache keys and serialization.
+- Background job submission and status retrieval.
+- Authentication and rate limiting.
+- Secret redaction.
+- Dependency health and readiness.
+- Evaluation metrics and benchmark utilities.
+
+Run the regression suite:
+
+```powershell
+python -m pytest backend/tests/ -q
+```
+
+Collect tests without executing them:
+
+```powershell
+python -m pytest --collect-only -q
+```
+
+The collected test count does not independently establish that every test passes.
+
+## End-to-End Integration Verification
+
+Manual integration scenarios exercised the complete local application stack.
+
+| Scenario | Reported Result |
+|---|---|
+| Infrastructure startup and readiness | Passed |
+| Incremental indexing and stale chunk removal | Passed |
+| RAG generation and cache invalidation | Passed |
+| Read-only agent investigation | Passed |
+| Fill-in-the-middle completion | Passed |
+| Asynchronous indexing and result retrieval | Passed |
+| Authentication and dependency failure handling | Passed |
+| VS Code integration and source navigation | Passed |
+
+### Dependency Failure Handling
+
+The PostgreSQL failure scenario verified that application liveness and dependency readiness are distinct.
+
+The application remained live while readiness reported an unavailable dependency. Repository-aware requests failed during the database outage and recovered after PostgreSQL was restored.
+
+The experiment did not specifically isolate suppression of a previously cached answer during the outage.
+
+### Fresh Installation Verification
+
+A separate local repository clone was configured with:
+
+- An independent Python virtual environment.
+- Separate PostgreSQL and Redis instances.
+- Independent database credentials.
+- A separate API port.
+- Shared local Ollama inference.
+
+The fresh installation passed the
