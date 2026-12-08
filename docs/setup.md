@@ -296,4 +296,126 @@ See [VS Code Integration](extension.md) for usage and implementation details.
 ## Running Tests
 
 ```powershell
-python -
+python -m pytest backend/tests/ -q
+```
+
+Compile the extension:
+
+```powershell
+cd extension
+npm run compile
+cd ..
+```
+
+## Troubleshooting
+
+### Backend Disconnected
+
+Check whether the backend is running:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/health
+```
+
+Verify the extension API key, backend URL, and application logs.
+
+### HTTP 401
+
+The API key is missing or incorrect.
+
+Ensure the backend and client use the same configured key.
+
+### HTTP 429
+
+The request exceeded an endpoint rate limit or the completion service is busy.
+
+Respect the Retry-After header when present.
+
+### HTTP 503
+
+Inspect dependency readiness:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/ready
+```
+
+Verify PostgreSQL, Redis, and Ollama independently.
+
+### PostgreSQL Unavailable
+
+```powershell
+docker compose ps
+docker start codepilot-postgres
+docker exec codepilot-postgres pg_isready -U codepilot -d codepilot
+```
+
+### Redis Unavailable
+
+```powershell
+docker start codepilot-redis
+docker start codepilot-redis-queue
+```
+
+Verify both Redis instances using `redis-cli ping`.
+
+### Background Jobs Remain Queued
+
+Confirm the RQ worker is running.
+
+Ensure the API and worker use identical queue connection settings and queue names.
+
+Inspect the worker terminal for execution errors.
+
+### Inspect Failed Jobs
+
+```powershell
+docker exec codepilot-redis-queue redis-cli ZRANGE rq:failed:indexing 0 -1
+```
+
+Failed jobs that exhausted their retries are not automatically restarted after dependency recovery.
+
+### Missing Search Results
+
+Verify that the repository has been indexed.
+
+Check the configured retrieval mode and database contents.
+
+Ensure the query concerns supported source files.
+
+### Missing or Invalid Citations
+
+Inspect retrieved code through the search interface.
+
+Citation identifier validation does not guarantee factual correctness.
+
+### Inline Completion Not Appearing
+
+Check:
+
+- VS Code inline suggestions are enabled.
+- The active document is a Python file.
+- The backend receives completion requests.
+- The completion model is installed.
+- Another extension is not interfering with suggestions.
+
+Inspect loaded models:
+
+```powershell
+ollama ps
+```
+
+Cold model initialization may substantially increase latency.
+
+## Shutdown
+
+Stop the backend and worker using Ctrl+C.
+
+Stop infrastructure:
+
+```powershell
+docker compose down
+```
+
+Database and queue volumes are retained.
+
+Avoid using `docker compose down -v` unless you intentionally want to remove persistent data.
