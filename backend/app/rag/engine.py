@@ -57,6 +57,8 @@ class RAGEngine:
             context_window=self.llm_service.context_window,
             context_budget=self.context_builder.max_context_tokens,
             min_similarity=self.min_similarity,
+            retrieval=self.search_engine.retrieval_config(),
+            relevance_policy="semantic-or-lexical-v1",
             system_prompt=SYSTEM_PROMPT,
             prompt_template=build_prompt(
                 "QUERY_PLACEHOLDER",
@@ -67,7 +69,25 @@ class RAGEngine:
             query=query,
             top_k=top_k
         )
+    def _is_relevant(self, result) -> bool:
 
+        # Preserve semantic-only filtering
+        if result.search_mode == "semantic":
+            return result.score >= self.min_similarity
+
+        # Accept candidates with sufficient cosine similarity
+        semantic_match = (
+            result.semantic_score is not None
+            and result.semantic_score >= self.min_similarity
+        )
+
+        # Accept candidates matched by lexical retrieval
+        lexical_match = (
+            result.lexical_score is not None
+            and result.lexical_score > 0
+        )
+
+        return semantic_match or lexical_match
     def ask(
         self,
         query: str,
@@ -130,7 +150,7 @@ class RAGEngine:
 
         relevant = [
             result for result in results
-            if result.score >= self.min_similarity
+            if self._is_relevant(result)
         ]
 
         built_context = self.context_builder.build(relevant)

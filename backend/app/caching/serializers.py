@@ -19,15 +19,17 @@ def deserialize_search(
     data: list[dict]
 ) -> list[SearchResult]:
 
-    # Reconstruct nested search objects
+    # Restore retrieval scores and search mode
     return [
         SearchResult(
             chunk=CodeChunk(**item["chunk"]),
-            score=item["score"]
+            score=item["score"],
+            semantic_score=item.get("semantic_score"),
+            lexical_score=item.get("lexical_score"),
+            search_mode=item.get("search_mode", "semantic")
         )
         for item in data
     ]
-
 
 def serialize_rag(response: RAGResponse) -> dict:
 

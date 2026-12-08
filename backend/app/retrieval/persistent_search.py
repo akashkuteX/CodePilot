@@ -9,24 +9,43 @@ from ..caching.serializers import (
     deserialize_search
 )
 from .models import EmbeddedChunk, SearchResult
+from .fusion import reciprocal_rank_fusion
 
 
 class PersistentSearchEngine:
 
     CACHE_TTL = 600
+    CANDIDATE_MULTIPLIER = 4
+    MIN_CANDIDATES = 20
+    RRF_CONSTANT = 60
 
     def __init__(
         self,
         embedding_service: EmbeddingService,
         repository: VectorRepository,
         cache: CacheService | None = None,
-        version_provider: RepositoryVersionProvider | None = None
+        version_provider: RepositoryVersionProvider | None = None,
+        search_mode: str = "semantic"
     ):
+        if search_mode not in {"semantic", "hybrid"}:
+            raise ValueError("Invalid search mode")
+
         self.embedding_service = embedding_service
         self.repository = repository
         self.cache = cache
         self.version_provider = version_provider
+        self.search_mode = search_mode
 
+    def retrieval_config(self) -> dict:
+
+        # Identify the active retrieval configuration
+        return {
+            "mode": self.search_mode,
+            "version": 1,
+            "candidate_multiplier": self.CANDIDATE_MULTIPLIER,
+            "min_candidates": self.MIN_CANDIDATES,
+            "rrf_constant": self.RRF_CONSTANT
+        }
     def index(self, repo_path: str) -> int:
 
         # Extract code chunks
@@ -65,11 +84,52 @@ class PersistentSearchEngine:
             version=version,
             model=self.embedding_service.model_name,
             dimensions=self.embedding_service.dimensions,
-            metric="cosine",
+            retrieval=self.retrieval_config(),
             query=query,
             top_k=top_k
         )
 
+    def _hybrid_search(
+        self,
+        query: str,
+        query_embedding: list[float],
+        top_k: int
+    ) -> list[SearchResult]:
+
+        # Retrieve a wider candidate pool
+        candidate_k = max(
+            self.MIN_CANDIDATES,
+            top_k * self.CANDIDATE_MULTIPLIER
+        )
+
+        semantic = self.repository.search(
+            query_embedding,
+            candidate_k
+        )
+
+        lexical = self.repository.lexical_search(
+            query,
+            candidate_k
+        )
+
+        # Fuse independent retrieval rankings
+        fused = reciprocal_rank_fusion(
+            semantic,
+            lexical,
+            top_k=top_k,
+            rank_constant=self.RRF_CONSTANT
+        )
+
+        return [
+            SearchResult(
+                chunk=result.chunk,
+                score=result.score,
+                semantic_score=result.semantic_score,
+                lexical_score=result.lexical_score,
+                search_mode="hybrid"
+            )
+            for result in fused
+        ]
     def search(
         self,
         query: str,
@@ -100,20 +160,27 @@ class PersistentSearchEngine:
                     try:
                         results = deserialize_search(cached)
 
-                        # Recheck the indexed version
                         if self.get_version() == version:
                             return results
 
                     except (TypeError, KeyError, ValueError):
                         self.cache.delete(key)
 
-        # Execute the original search pipeline
+        # Generate query embedding on cache miss
         query_embedding = self.embedding_service.embed(query)
 
-        results = self.repository.search(
-            query_embedding,
-            top_k
-        )
+        # Execute the configured retrieval strategy
+        if self.search_mode == "hybrid":
+            results = self._hybrid_search(
+                query,
+                query_embedding,
+                top_k
+            )
+        else:
+            results = self.repository.search(
+                query_embedding,
+                top_k
+            )
 
         # Cache only if the indexed version is unchanged
         if key is not None and self.get_version() == version:

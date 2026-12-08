@@ -222,7 +222,7 @@ class RepositoryTools:
 
         registry.register(Tool(
             name="search_code",
-            description="Find semantically relevant repository code.",
+            description="Find relevant repository code using semantic or hybrid retrieval.",
             parameters=SearchCodeArguments,
             handler=self.search_code
         ))

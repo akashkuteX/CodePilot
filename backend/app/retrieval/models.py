@@ -12,3 +12,6 @@ class EmbeddedChunk:
 class SearchResult:
     chunk: CodeChunk
     score: float
+    semantic_score: float | None = None
+    lexical_score: float | None = None
+    search_mode: str = "semantic"
