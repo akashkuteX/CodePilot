@@ -1,4 +1,5 @@
 import numpy as np
+import re
 
 from .database import get_connection
 from ..indexing.models import CodeChunk
@@ -7,12 +8,56 @@ from ..retrieval.models import EmbeddedChunk, SearchResult
 
 class VectorRepository:
 
+    LEXICAL_STOP_WORDS = frozenset({
+        "a", "an", "the", "is", "are", "was", "were",
+        "how", "what", "which", "where", "when", "why",
+        "do", "does", "did", "can", "could", "would",
+        "should", "to", "of", "in", "on", "for",
+        "with", "by", "and", "or", "it", "this",
+        "that", "from", "as", "be", "has", "have",
+        "explain", "me", "about"
+    })
+
+    @classmethod
+    def _build_lexical_query(cls, query: str) -> str:
+
+        # Preserve exact identifier term matching
+        is_identifier = bool(
+            re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", query.strip())
+        )
+
+        # Split camelCase and snake_case identifiers
+        normalized = re.sub(
+            r"([a-z0-9])([A-Z])",
+            r"\1 \2",
+            query
+        )
+
+        terms = re.findall(
+            r"[a-zA-Z0-9]+",
+            normalized.lower()
+        )
+
+        # Remove natural-language stop words
+        if not is_identifier:
+            terms = [
+                term for term in terms
+                if term not in cls.LEXICAL_STOP_WORDS
+            ]
+
+        # Remove duplicate terms
+        terms = list(dict.fromkeys(terms))
+
+        operator = " & " if is_identifier else " | "
+
+        return operator.join(terms)
+    
     def save_chunks(
         self,
         chunks: list[EmbeddedChunk],
         conn=None
     ) -> int:
-
+        
         if not chunks:
             return 0
 
@@ -144,13 +189,15 @@ class VectorRepository:
         if top_k <= 0:
             raise ValueError("top_k must be positive")
 
+        lexical_query = self._build_lexical_query(query)
+
+        if not lexical_query:
+            return []
+
         # Normalize query and retrieve lexical matches
         sql = """
             WITH search_query AS (
-                SELECT plainto_tsquery(
-                    'simple',
-                    code_search_normalize(%s)
-                ) AS query
+                SELECT to_tsquery('simple', %s) AS query
             )
             SELECT
                 chunk_id,
@@ -172,7 +219,7 @@ class VectorRepository:
         # Execute parameterized lexical search
         with get_connection() as conn:
             with conn.cursor() as cursor:
-                cursor.execute(sql, (query, top_k))
+                cursor.execute(sql, (lexical_query, top_k))
                 rows = cursor.fetchall()
 
         # Convert database rows into search results

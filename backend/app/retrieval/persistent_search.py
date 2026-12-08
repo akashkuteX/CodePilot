@@ -41,7 +41,7 @@ class PersistentSearchEngine:
         # Identify the active retrieval configuration
         return {
             "mode": self.search_mode,
-            "version": 1,
+            "version": 2,
             "candidate_multiplier": self.CANDIDATE_MULTIPLIER,
             "min_candidates": self.MIN_CANDIDATES,
             "rrf_constant": self.RRF_CONSTANT

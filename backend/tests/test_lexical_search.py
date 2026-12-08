@@ -44,7 +44,7 @@ def test_lexical_search_returns_results(repository):
 
         # Verify parameterized query execution
         args = cursor.execute.call_args.args
-        assert args[1] == ("get_chunk_metadata", 5)
+        assert args[1] == ("get & chunk & metadata", 5)
 
 
 def test_lexical_search_no_matches(repository):
@@ -72,3 +72,44 @@ def test_lexical_search_invalid_top_k(repository, top_k):
 
     with pytest.raises(ValueError):
         repository.lexical_search("metadata", top_k)
+
+def test_identifier_query():
+    assert VectorRepository._build_lexical_query(
+        "get_chunk_metadata"
+    ) == "get & chunk & metadata"
+
+
+def test_camel_case_query():
+    assert VectorRepository._build_lexical_query(
+        "PersistentSearchEngine"
+    ) == "persistent & search & engine"
+
+
+def test_natural_language_query():
+    assert VectorRepository._build_lexical_query(
+        "How does incremental indexing work?"
+    ) == "incremental | indexing | work"
+
+
+def test_stop_words_only():
+    assert VectorRepository._build_lexical_query(
+        "how does the"
+    ) == ""
+
+
+def test_duplicate_terms():
+    assert VectorRepository._build_lexical_query(
+        "indexing indexing embeddings"
+    ) == "indexing | embeddings"
+
+
+def test_special_characters():
+    assert VectorRepository._build_lexical_query(
+        "indexing! @#$ embeddings?"
+    ) == "indexing | embeddings"
+
+
+def test_empty_normalized_query():
+    assert VectorRepository._build_lexical_query(
+        "@#$"
+    ) == ""
