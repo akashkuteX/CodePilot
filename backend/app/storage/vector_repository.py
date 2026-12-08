@@ -132,7 +132,66 @@ class VectorRepository:
             )
             for row in rows
         ]
+    def lexical_search(
+        self,
+        query: str,
+        top_k: int = 5
+    ) -> list[SearchResult]:
 
+        if not query.strip():
+            raise ValueError("Query cannot be empty")
+
+        if top_k <= 0:
+            raise ValueError("top_k must be positive")
+
+        # Normalize query and retrieve lexical matches
+        sql = """
+            WITH search_query AS (
+                SELECT plainto_tsquery(
+                    'simple',
+                    code_search_normalize(%s)
+                ) AS query
+            )
+            SELECT
+                chunk_id,
+                file_path,
+                symbol_name,
+                chunk_type,
+                start_line,
+                end_line,
+                code,
+                content_hash,
+                ts_rank(search_vector, search_query.query) AS score
+            FROM code_chunks
+            CROSS JOIN search_query
+            WHERE search_vector @@ search_query.query
+            ORDER BY score DESC, chunk_id ASC
+            LIMIT %s;
+        """
+
+        # Execute parameterized lexical search
+        with get_connection() as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(sql, (query, top_k))
+                rows = cursor.fetchall()
+
+        # Convert database rows into search results
+        return [
+            SearchResult(
+                chunk=CodeChunk(
+                    chunk_id=row[0],
+                    file_path=row[1],
+                    symbol_name=row[2],
+                    chunk_type=row[3],
+                    start_line=row[4],
+                    end_line=row[5],
+                    code=row[6],
+                    content_hash=row[7]
+                ),
+                score=float(row[8])
+            )
+            for row in rows
+        ]
     def get_chunk_metadata(self, conn) -> dict:
 
         with conn.cursor() as cursor:
